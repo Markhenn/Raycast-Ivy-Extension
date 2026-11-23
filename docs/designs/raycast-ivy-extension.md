@@ -581,8 +581,8 @@ time collecting all the tasks that are out there in the future that I might miss
 measure how often you use an escape hatch to decide whether to install one. P2 therefore stays
 unproven **by choice**, with the reasoning on record. Step 4 is built as specified.
 
-**Send the two feedback items to Ivy's developers this week** — drafted at
-`docs/ivy-feedback-2026-11-22.md`, ready to send:
+**DONE 2026-11-23: the two feedback items were sent to Semantical.** Text at
+`docs/ivy-feedback-2026-11-22.md`; no reply yet. What was asked:
 
 1. **A dated task with no interest is unreachable.** There is no `--all` listing and no
    "no interest" filter: `interest list --with-tasks` is keyed on interest, `ideas list` covers only
@@ -592,10 +592,21 @@ unproven **by choice**, with the reasoning on record. Step 4 is built as specifi
    "open this task in Ivy" is impossible from anywhere. With an `ivy://task/<id>` scheme the agenda
    gains a real "Show in Ivy" action and so does every other integration they will ever get.
 
-This is the assignment rather than "start coding" because it is the only item on the whole list that
-**nobody but Mark can do**, it is the one with a lead time measured in someone else's release cycle,
-and if item 1 ever lands, a sizeable part of this design (the Deep Sweep, the coverage footer, the
-scan preference) becomes deletable. Steps 1–4 do not wait on it.
+This was the assignment rather than "start coding" because it is the only item on the whole list
+that **nobody but Mark can do**, and its lead time is someone else's release cycle. It is now out
+the door, so the remaining work is the build — steps 1–4 never waited on it.
+
+**What to watch for in a reply**, because either answer deletes work here:
+
+- **If item 1 ships** (a no-interest or all-tasks listing): the **Deep Sweep**, the **coverage
+  footer** and the **scan-window preference** all become deletable, and the read model collapses to
+  one or two complete calls. Check this before building 4b — if an answer arrives first, do not
+  build the sweep.
+- **If item 2 ships** (a URL scheme): **"Show in Ivy"** becomes a real action, and premise **P3** —
+  that the agenda must edit in place *because* it cannot launch — weakens. The editing actions stay
+  worth having either way; the justification changes.
+- **If both are declined**, nothing here changes. The design was built assuming no, which is why
+  waiting on the answer is not a blocker for any step.
 
 ## What I noticed about how you think
 

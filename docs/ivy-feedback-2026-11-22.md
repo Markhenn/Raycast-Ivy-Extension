@@ -1,5 +1,10 @@
 # Feedback to Ivy's developers — 2026-11-22
 
+> **Status: SENT 2026-11-23.** No reply yet. If item 1 is accepted, the Deep Sweep command, the
+> coverage footer and the scan-window preference in `docs/designs/raycast-ivy-extension.md` all
+> become deletable — check for an answer before building step 4b. If item 2 is accepted, "Show in
+> Ivy" becomes a real action and premise P3 in that design weakens.
+
 Two requests, found while building a Raycast extension on top of `ivy` (Ivy 2.1.0 (429), JSON
 schema 1). Both are about reaching existing data from outside the app. Everything below was verified
 by running the CLI, not inferred from the help text.
