@@ -1,0 +1,35 @@
+{
+  "$schema": "https://github.com/garrytan/gstack/blob/main/docs/pregate.md#pregate-v1",
+  "runner": "npx vitest run {files}",
+  "dependencies": {
+    "type-tests/sync-option.ts": [
+      "src/lib/ivy.test.ts"
+    ],
+    "type-tests/json-option.ts": [
+      "src/lib/ivy.test.ts"
+    ],
+    "type-tests/envelope-import.ts": [
+      "src/lib/ivy.test.ts"
+    ],
+    "type-tests/domain-exports.ts": [
+      "src/lib/ivy.test.ts"
+    ],
+    "test-fixtures/dies-on-sigtrap.sh": [
+      "src/lib/ivy.test.ts"
+    ],
+    "test-fixtures/reads-stdin.sh": [
+      "src/lib/ivy.test.ts"
+    ],
+    "package.json": [
+      "src/quick-add.test.ts"
+    ],
+    "help.md": [
+      "src/quick-add.test.ts"
+    ],
+    "tsconfig.json": [],
+    "vitest.config.mts": [],
+    "vitest.live.config.mts": [],
+    "eslint.config.js": [],
+    "package-lock.json": []
+  }
+}
