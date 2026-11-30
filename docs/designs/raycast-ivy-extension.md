@@ -508,20 +508,27 @@ Each tool has a manual twin, so nothing is AI-only and a misparse is never a dea
      into a new interest, silently, and Ivy has no undo. Step 6 decides it, and a working picker
      largely dissolves the question by making the typo impossible.
 
-7. **Colour and an activity log, so an outcome is readable after it happens.** Mark's idea, raised
-   at the 0.1.0.0 ship: use colour to separate success, information and failure, and keep a short
-   log the user can open inside Raycast to see what the extension did, for captures and later for
-   edits, moves and deletions. Measured against the installed `@raycast/api` 2.14.1 rather than
-   assumed, this is two different things. **Colour is bounded by Raycast:** a HUD takes no style of
-   any kind, a toast has only `Success`, `Failure` and `Animated` (no informational or yellow
-   style), and Raycast's docs state a toast falls back to a HUD when the window is closed, which a
-   hotkey launch of a `no-view` command always is. So colour needs the first `view` command, at
-   step 3, and even then it is a two-way split rather than three. **The log is the stronger half**
-   and is not bounded by anything here: it converts every one-line surface from the only record of
-   an action into a convenience, which retires both known HUD limits (one line, and gone before it
-   can be read) instead of softening them. It also wants its own scope, since it is not a capture
-   feature. Both are written up with their receipts and open questions in `TODOS.md`; neither is in
-   steps 1 and 2.
+7. **~~Colour for success, information and failure~~ — CLOSED, the platform cannot do it.** Mark's
+   idea at the 0.1.0.0 ship, measured against the installed `@raycast/api` 2.14.1 and Raycast's own
+   docs rather than assumed. `showHUD(title, options?)` takes only `clearRootSearch` and
+   `popToRootType`, so a HUD has no colour, style or duration of any kind. `showToast` does carry
+   colour but offers only `Success`, `Failure` and `Animated`, with no informational or yellow
+   style, so a three-way split does not exist even where toasts work. And Raycast's docs state a
+   toast "will fallback to `showHUD()` if the Raycast window is closed", which a hotkey launch of a
+   `no-view` command always is, so on Quick Add's primary path a toast *is* a HUD. Dropped rather
+   than deferred: there is no surface in this design where the three-way scheme Mark asked for
+   becomes available. What the extension does control is **D23 A**, the fixed order of the one line,
+   status first and the user's own words last.
+8. **An activity log the user can open.** Mark's second idea at the same moment, and the one worth
+   building. Record what the extension did and let the user list it inside Raycast, for captures
+   first and later for edits, moves and deletions. It is the real answer to the limit colour only
+   softens, because it makes an outcome *retrievable* instead of instantaneous, which is what turns
+   a flash of text into something a person can trust. Not scoped yet, and deliberately not limited
+   to captures. Four things want settling first. Where the log lives (`LocalStorage` needs no new
+   dependency), how many entries are kept, whether a failed operation keeps Ivy's own message
+   verbatim, and whether it is its own command or a section inside another view. Note that
+   `ivy changes` covers what changed *in Ivy*; this log covers what *this extension asked for*,
+   which is a different and complementary record. Carried in `TODOS.md`.
 
 ## Success Criteria
 

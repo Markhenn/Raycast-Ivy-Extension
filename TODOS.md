@@ -2,40 +2,6 @@
 
 ## Quick Add
 
-### Colour the outcome, once a surface can carry it
-
-**What:** Show success, information and failure in distinguishable colours rather than as one
-uniform line of text.
-
-**Why:** Right now every outcome looks the same. A capture that synced, a capture that stayed on
-this Mac, and a capture that failed all read as the same grey line, and the line is gone before it
-can be read. Colour would let the result land at a glance, which is what builds trust in the
-integration.
-
-**Context:** Checked against the installed `@raycast/api` 2.14.1 and Raycast's own docs, not
-assumed. Three facts bound this:
-
-1. `showHUD(title, options?)` takes only `clearRootSearch` and `popToRootType`. A HUD has no
-   colour, style or duration of any kind.
-2. `showToast` does have colour, but only two outcome styles plus a spinner:
-   `Toast.Style.Success`, `Toast.Style.Failure`, `Toast.Style.Animated`. There is no
-   informational or yellow style, so a three-way green/yellow/red split is not available as such.
-   The nearest honest mapping is Success for a clean capture, Failure for an error, and Success
-   with a qualifying word for the informational middle (filed without an interest, or saved on
-   this Mac only).
-3. Raycast's docs state that `showToast()` "will fallback to `showHUD()` if the Raycast window is
-   closed". A hotkey launch of a `no-view` command is exactly that case, so on Quick Add's primary
-   path a toast **is** a HUD and the colour is lost.
-
-So this is not a Quick Add change. It needs a surface whose window is open, which arrives with the
-first `view` command at step 3 of `docs/designs/raycast-ivy-extension.md`. Do it there, and keep
-the composed-line order the extension already uses (status first, title last) as the fallback for
-the hotkey path.
-
-**Effort:** S (once a view command exists)
-**Priority:** P2
-**Depends on:** step 3 of the design, the first `view` command
-
 ### An activity log the user can open
 
 **What:** Record each operation the extension performs, with its outcome, and add a Raycast
