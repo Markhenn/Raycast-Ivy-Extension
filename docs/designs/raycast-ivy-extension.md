@@ -485,6 +485,43 @@ Each tool has a manual twin, so nothing is AI-only and a misparse is never a dea
    The 60-date sample from 2027-10 to 2031-08 found none, but that is 4% coverage. The first full
    sweep is the real measurement, and its result decides whether the sweep is a one-time cleanup or
    something worth re-running.
+6. **How should Quick Add choose its interest, once a view exists to choose it in?** Open, parked
+   on **step 6** by **D36 A**. Raised by Mark on 2026-11-30 after T7: typing the interest title
+   exactly is the part of Quick Add that feels wrong in use.
+   - *A picker is already the plan, not a new idea.* **D8** reads "A now, B later": a
+     `required: true` preference with no default now, a `LocalStorage` picker with a searchable
+     live list, set from an action inside **Interests**, later. Step 6 is where that action lands.
+   - *It can never be a preference dropdown, and that is measured.* The T4 spike against
+     `@raycast/api` 2.14.1 found preference dropdown options are static manifest data
+     (`data?: unknown[]`), and preferences are read-only to extension code: the whole surface is
+     `getPreferenceValues()`, the deprecated `preferences` constant, and the two
+     `open*Preferences()` calls that open Raycast's own UI. No setter exists under any name. A
+     dropdown in the manifest is therefore a hand-maintained copy that goes stale on the first
+     rename, which is exactly what **D4 B** rejected for the dropdown *argument*. The retired
+     `~/dotfiles/raycast/scripts/ivy-add-idea.sh` is the worked example: its `argument2` hardcoded
+     all ten interest titles into the script's own metadata.
+   - *The genuinely new question is Mark's second idea: should an unrecognised name create the
+     interest?* `ivy interest add <title>` exists (with `--symbol`, `--color`, `--pattern`,
+     `--routine`), so it is feasible. It collides with **D6 C**, under which an unrecognised name
+     means one retry without `--interest`: the capture lands in Ideas and the HUD says the name
+     was not found, so nothing is created and nothing is lost. Auto-create turns the same typo
+     into a new interest, silently, and Ivy has no undo. Step 6 decides it, and a working picker
+     largely dissolves the question by making the typo impossible.
+
+7. **Colour and an activity log, so an outcome is readable after it happens.** Mark's idea, raised
+   at the 0.1.0.0 ship: use colour to separate success, information and failure, and keep a short
+   log the user can open inside Raycast to see what the extension did, for captures and later for
+   edits, moves and deletions. Measured against the installed `@raycast/api` 2.14.1 rather than
+   assumed, this is two different things. **Colour is bounded by Raycast:** a HUD takes no style of
+   any kind, a toast has only `Success`, `Failure` and `Animated` (no informational or yellow
+   style), and Raycast's docs state a toast falls back to a HUD when the window is closed, which a
+   hotkey launch of a `no-view` command always is. So colour needs the first `view` command, at
+   step 3, and even then it is a two-way split rather than three. **The log is the stronger half**
+   and is not bounded by anything here: it converts every one-line surface from the only record of
+   an action into a convenience, which retires both known HUD limits (one line, and gone before it
+   can be read) instead of softening them. It also wants its own scope, since it is not a capture
+   feature. Both are written up with their receipts and open questions in `TODOS.md`; neither is in
+   steps 1 and 2.
 
 ## Success Criteria
 
@@ -551,7 +588,8 @@ real data before anything leans on it.
    match on an inner word?). If not, tokenise per word with a length floor and an array cap; if
    client-side filtering still falls short, add `fuse.js` and withdraw the "free" claim. Then
    `journal search` for finished items, labelled title-matched-only.
-6. **Today** and **Interests** (including `interest add <title>`).
+6. **Today** and **Interests** (including `interest add <title>`). **Also owns Quick Add's
+   interest, per D36 A (parked 2026-11-30, raised by Mark after T7):** see Open Question 6.
 7. **Start / End Day** with the `day done` confirm.
 8. **AI tools**, last, once every manual path works.
 

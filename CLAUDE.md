@@ -27,6 +27,61 @@ Ivy's range on purpose.
 
 Background, gotchas and history: the Obsidian vault page `tools/ivy.md`.
 
+## Testing
+
+```sh
+npm test          # the everyday suite. Excludes the write suite by config.
+npm run test:live # writes to the real Ivy and deletes what it makes. Before shipping only.
+npm run typecheck # tsc --noEmit, including the type-tests fixtures
+npx ray lint      # ESLint + Prettier, via the Raycast CLI
+npx ray build     # compiles the extension
+```
+
+Vitest, configured in `vitest.config.mts` (everyday) and `vitest.live.config.mts` (write suite).
+Three things about this suite are not guessable:
+
+1. **`npm test` spawns the real Ivy** for a handful of read-only subcommands, on purpose: mocking
+   the envelope is what hid Ivy's `sync` key from the design. With Ivy absent or its
+   Command-Line Access off, those cases fail with a named precondition rather than a bare
+   assertion. That is the suite working. Check with
+   `/Applications/Ivy.app/Contents/MacOS/Ivy status`, which answers either way and exits 0.
+2. **Never spawn Ivy through a symlink in a test.** It dies on SIGTRAP and macOS files a crash
+   report every single run. `test-fixtures/dies-on-sigtrap.sh` reproduces the identical
+   `code: null` / `signal: "SIGTRAP"` / empty stdout without touching Ivy.
+3. **A test name must start with an example ID** from the feature's map in `docs/specs/`, and
+   `check-example-ids.sh` fails both ways. An example with no active test fails it, and so does
+   a test citing an ID the map does not define. So **a new test is a spec change first**. Add the
+   example to the map, then write the test. Scope the check per map, because it reads every test
+   file under the path you give it.
+
+   ```sh
+   bash ~/.claude/skills/example-spec/scripts/check-example-ids.sh \
+     docs/specs/ivy-adapter.examples.md src/lib
+   bash ~/.claude/skills/example-spec/scripts/check-example-ids.sh \
+     docs/specs/quick-add.examples.md \
+     src/quick-add-logic.test.ts src/quick-add.test.ts src/quick-add.live.test.ts
+   ```
+
+Never quote another map's example ID in a test name or comment. The ID gate reads it as an
+undefined example of the map being checked.
+
+**Four examples are covered only by the write suite**, so the ID gate and `npm test` can both be
+green while these go unexercised. Run `npm run test:live` before shipping, which is the only thing
+that checks them: adapter E13.1, E4.7 and E4.8, and quick-add E2.1. The write suite also refuses to
+run outside `npm run test:live`, which sets `IVY_LIVE=1`; the two `*.live.test.ts` files throw
+without it, because vitest treats explicit file paths as filters over the config `exclude` and
+would otherwise drop them silently while still reporting green.
+
+## Test Coverage
+
+Minimum: 60%
+Target: 80%
+Base control: off
+
+Base control is off because the base branch carries no source to control a regression test
+against. Per-module test layers live in `docs/layers.md`; `lib` is layer 2 (predictive TDD), the
+two quick-add files are layer 1.
+
 ## Skill routing
 
 When the user's request matches an available skill, invoke it via the Skill tool. Route only to skills in the session's available-skills list; answer directly for quick questions or small scoped edits.
