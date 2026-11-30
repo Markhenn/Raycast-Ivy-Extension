@@ -1,0 +1,68 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "ivy",
+  "title": "Ivy",
+  "description": "Capture and work your Ivy day from Raycast, through Ivy's own command line.",
+  "icon": "extension-icon.png",
+  "author": "mrkhngr",
+  "platforms": [
+    "macOS"
+  ],
+  "categories": [
+    "Productivity"
+  ],
+  "license": "MIT",
+  "commands": [
+    {
+      "name": "quick-add",
+      "title": "Quick Add",
+      "subtitle": "Ivy",
+      "description": "Capture a thought as an Ivy idea, filed under your default interest. No day, no form.",
+      "mode": "no-view",
+      "arguments": [
+        {
+          "name": "title",
+          "placeholder": "Idea",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "notes",
+          "placeholder": "Notes (optional)",
+          "type": "text"
+        }
+      ],
+      "preferences": [
+        {
+          "name": "defaultInterest",
+          "title": "Default Interest",
+          "description": "The exact title of the Ivy interest new ideas are filed under. Type (none) to leave ideas unfiled at the top of Ideas.",
+          "type": "textfield",
+          "required": true,
+          "placeholder": "Inbox"
+        }
+      ]
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^2.14.1"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.0.4",
+    "@types/node": "^26.6.11",
+    "eslint": "^9.0.0",
+    "prettier": "^3.3.3",
+    "typescript": "^5.6.0",
+    "vitest": "^5.1.2"
+  },
+  "scripts": {
+    "build": "ray build",
+    "dev": "ray develop",
+    "lint": "ray lint",
+    "fix-lint": "ray lint --fix",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "test:live": "IVY_LIVE=1 vitest run --config vitest.live.config.mts"
+  },
+  "version": "0.1.0"
+}
