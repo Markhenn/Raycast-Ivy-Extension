@@ -79,8 +79,8 @@ Target: 80%
 Base control: off
 
 Base control is off because the base branch carries no source to control a regression test
-against. Per-module test layers live in `docs/layers.md`; `lib` is layer 2 (predictive TDD), the
-two quick-add files are layer 1.
+against. Since 2026-12-20, step 4 of Mark's dev workflow is `/lane-brief`, and from step 4 on a
+feature's end-to-end examples go through `/example-data`; `docs/layers.md` stays only as history.
 
 ## Skill routing
 
