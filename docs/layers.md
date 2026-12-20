@@ -1,5 +1,11 @@
 # Test layers
 
+> **Retired on 2026-12-20.** `/pick-layer` and its `check-layers.sh` are gone, so the gate below no longer runs.
+> Step 4 of Mark's dev workflow is now `/lane-brief`: the plan answers a ten-question defect checklist and a privacy
+> boundary (`check-plan`), and a build in lanes gets one brief per lane, with each lane's report checked against git. No
+> layer, so no implementation skill: every new test gets a guard-removal proof instead. From step 4 on, a feature's
+> end-to-end examples run through `/example-data`. The rows below stay as history.
+
 One row per module, chosen with `/pick-layer`. The layer decides the loop a module is built with:
 
 | Layer | Loop | For |
