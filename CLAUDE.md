@@ -93,10 +93,9 @@ Key routing rules:
 - Design system/plan review → invoke /design-consultation or /plan-design-review
 - Full review pipeline → invoke /autoplan
 - Bugs/errors → fix them directly: one read-only check of the cause, or a focused failing test first when the cause is unclear; then fix it and run that test
-- QA/testing site behavior → invoke /qa or /qa-only
+- QA/testing site behavior → no skill, gstack 1.115 removed its QA skill: test it like a user would and report what you saw happen, without fixing anything yet; then fix what the user picks, failing test first
 - Code review/diff check → invoke /review
-- Visual polish → invoke /design-review
-- Building UI → once it renders, invoke /design-review --build <preview url> (opt-in)
+- Visual polish → no skill, gstack 1.115 removed its design one: open the page at desktop and phone width, fix what looks wrong, show before and after screenshots
 - Ship/deploy/PR → invoke /ship (merge + deploy: the user types /land-and-deploy)
 - Save progress → invoke /context-save
 - Resume context → invoke /context-restore
