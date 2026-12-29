@@ -31,10 +31,18 @@ export type PlannedTask = Task & {
 declare const checkedToken: unique symbol;
 export type ChangeToken = string & { readonly [checkedToken]: true };
 
+/** Whether a day is planned, going or done. Only `isDayState` makes one, as with `ChangeToken`. */
+declare const checkedDayState: unique symbol;
+export type DayState = ("planning" | "going" | "done") & {
+  readonly [checkedDayState]: true;
+};
+
 export interface AgendaReading {
   kind: "ok";
   /** Ivy's today, which is not always this Mac's (E2.4). */
   today: string;
+  /** Today's, from the reply that listed today's tasks. Once it is going, Ivy refuses some changes (R12). */
+  dayState: DayState;
   /** Whether Ivy itself runs. Only then does it bring in what was changed on other devices (R21). */
   ivyRunning: boolean;
   /** Taken before the tasks were read, so a change made during the reading is found by the next check (R20). */
@@ -138,14 +146,19 @@ function parseItem(value: unknown, dayOfReply?: string): CheckedItem {
   };
 }
 
-/** Today, and whether Ivy runs. Whether today has ended can change until its own reply, see `parseToday`. */
+function isDayState(value: unknown): value is DayState {
+  return typeof value === "string" && DAY_STATES.includes(value);
+}
+
+/** Today, its state, and whether Ivy runs. A reading does not use this state, only a check does: see `parseToday`. */
 function parseStatus(
   data: unknown,
-): Pick<AgendaReading, "today" | "ivyRunning"> {
-  const { today, appRunning } = recordOf(data, "data");
+): Pick<AgendaReading, "today" | "dayState" | "ivyRunning"> {
+  const { today, dayState, appRunning } = recordOf(data, "data");
   if (!isDay(today)) throw new BadReply("today");
+  if (!isDayState(dayState)) throw new BadReply("dayState");
   if (typeof appRunning !== "boolean") throw new BadReply("appRunning");
-  return { today, ivyRunning: appRunning };
+  return { today, dayState, ivyRunning: appRunning };
 }
 
 function isToken(value: unknown): value is ChangeToken {
@@ -189,18 +202,16 @@ function parseDay(data: unknown, asked: string): CheckedItem[] {
 }
 
 /**
- * Today's reply also says whether today has ended, and `status` is not asked for that: today can be marked done after
- * it has answered (E2.9). This reply comes after the token, so whatever happens to today later, the next check finds.
+ * Today's reply also says today's state, and a reading does not take it from `status`: today can be marked done after
+ * that has answered (E2.9). This reply comes after the token, so whatever happens to today later, the next check finds.
  */
 function parseToday(
   data: unknown,
   today: string,
-): { items: CheckedItem[]; ended: boolean } {
+): { items: CheckedItem[]; dayState: DayState } {
   const { state } = recordOf(data, "data");
-  if (typeof state !== "string" || !DAY_STATES.includes(state)) {
-    throw new BadReply("day state");
-  }
-  return { items: parseDay(data, today), ended: state === DAY_ENDED };
+  if (!isDayState(state)) throw new BadReply("day state");
+  return { items: parseDay(data, today), dayState: state };
 }
 
 /** Never more than `MAX_CALLS_AT_ONCE` calls running, whichever reading they belong to. */
@@ -285,21 +296,24 @@ export async function readAgenda(
 }
 
 /**
- * Whether `reading` is still what Ivy has (R20). Yes means: the same day, the same token, and Ivy running or not as
- * before. `status` has to be asked, because the token can stay the same when the day turns (E20.9). What went wrong is
+ * Whether `reading` is still what Ivy has (R20). Yes means: the same day in the same state, the same token, and Ivy
+ * running or not as before. `status` has to be asked, because the token can stay the same when the day turns (E20.9)
+ * and perhaps when it is begun (E20.15). What went wrong is
  * not told: the reading that follows shows it, if it still is (E20.4). For `signal` see `readAgenda`.
  */
 export async function checkAgenda(
   run: AgendaRun,
-  { today, ivyRunning, token }: AgendaReading,
+  { today, dayState, ivyRunning, token }: AgendaReading,
   signal?: AbortSignal,
 ): Promise<"same" | "changed" | "failed"> {
   const ask = askerFor(run, signal);
   try {
     const status = (await ask(["status"], parseStatus)).value;
-    if (status.today !== today || status.ivyRunning !== ivyRunning) {
-      return "changed";
-    }
+    const sameStatus =
+      status.today === today &&
+      status.dayState === dayState &&
+      status.ivyRunning === ivyRunning;
+    if (!sameStatus) return "changed";
     const options = { since: token };
     const now = await ask(["changes"], parseToken, { options });
     return now.value === token ? "same" : "changed";
@@ -338,6 +352,7 @@ async function readEverything(ask: Ask): Promise<AgendaReading> {
     ),
   ]);
 
+  const { dayState } = todayReply.value;
   const onDays = [
     ...todayReply.value.items,
     ...laterReplies.flatMap((answer) => answer.value),
@@ -346,9 +361,10 @@ async function readEverything(ask: Ask): Promise<AgendaReading> {
   return {
     kind: "ok",
     today,
+    dayState,
     ivyRunning,
     token: token.value,
-    tasks: plannedTasks(onDays, stored, today, todayReply.value.ended),
+    tasks: plannedTasks(onDays, stored, today, dayState === DAY_ENDED),
     notes: worthShowing([
       status,
       token,

@@ -15,6 +15,7 @@ import { addDays, fitsSchedule, parseSchedule } from "./agenda-day";
 import {
   type AgendaReading,
   type AgendaRun,
+  type DayState,
   type PlannedTask,
   readAgenda,
 } from "./agenda-read";
@@ -1163,6 +1164,9 @@ describe("R5: all or nothing", () => {
     ["status, no such day", "status", (d) => (d.today = "2026-02-30")],
     ["status, no appRunning", "status", (d) => delete d.appRunning],
     ["status, appRunning is text", "status", (d) => (d.appRunning = "false")],
+    ["status, no dayState", "status", (d) => delete d.dayState],
+    ["status, new dayState", "status", (d) => (d.dayState = "paused")],
+    ["status, dayState in a list", "status", (d) => (d.dayState = ["going"])],
     ["changes, no token", "changes", (d) => delete d.token],
     ["changes, empty token", "changes", (d) => (d.token = "")],
     ["changes, token is a number", "changes", (d) => (d.token = 7)],
@@ -1240,6 +1244,13 @@ describe("R5: all or nothing", () => {
     };
 
     expect(Object.getOwnPropertySymbols(forged)).toEqual([]);
+  });
+
+  it("E5.3: a word that was not checked -> does not compile as a DayState", () => {
+    // @ts-expect-error only isDayState makes one
+    const forged: DayState = "going";
+
+    expect(forged).toBe("going");
   });
 
   it.each(["2026-12-28", "2026-12-30", undefined])(
@@ -2092,6 +2103,8 @@ describe("R20: an open list keeps up with Ivy", () => {
   it.each([
     ["times out", { timeOut: true }],
     ["has no today", { edit: (data) => delete data.today }],
+    ["has no dayState", { edit: (data) => delete data.dayState }],
+    ["has a new dayState", { edit: (data) => (data.dayState = "paused") }],
   ] as [string, FakeBehaviour][])(
     "E20.4: the check's reply to status %s, once -> everything is read again, and the list stays",
     async (_, behaviour) => {
