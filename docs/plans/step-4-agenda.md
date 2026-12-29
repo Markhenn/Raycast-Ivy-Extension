@@ -238,8 +238,9 @@ Then, in this order:
      `appRunning`, and a difference starts a reading. So Begin Day and Done for Today are noticed even if the token stays.
    - Whether the token changes with Begin Day is open: Ivy's help lists day states among the changes, and only a write can tell.
      The invented Ivy's token does not, so the test of E20.15 fails unless the check compares `dayState`.
-   - A picker that is open when the day begins: Ivy refuses the day picked, and its message shows (E15.3). Check by hand whether
-     Raycast closes the picker when its action goes away; then nothing happens.
+   - A picker that is open when the day begins: Ivy refuses the day picked, and its message shows (E15.3).
+   - Seen in the hand test of 2026-12-29: with the picker open, Mark switched to Ivy, changed the task and came back, and the
+     picker was gone. Leaving the picker without a date changes nothing (E16.5).
 4. **Running one** (R17), in `agenda-control.ts`: refuse if one is running, run it, show the message, read again
    with `begin(read)`, so that the reading starts after the action and is not one already running (E17.1).
    The "one is running" flag is an ordinary variable set before the first `await`. React state would change too late
@@ -396,8 +397,10 @@ Both were found by the Codex review and are in files this plan changes anyway.
 
 ## Known limits this plan accepts
 
-- After Done for Today, Command+Return on a later task should still work: Ivy's help says it completes a task whatever its
-  day's state. Not measured. If Ivy refuses, its message is shown.
+- After Done for Today, Complete on… with today picked works on a later task: Ivy accepts it, today's journal has the task, and
+  the task stays on its planned day (measured in the hand test of 2026-12-29). Plain Complete (Command+Return) there is still
+  not measured. It should work, because Ivy's help says it completes a task whatever its day's state. If Ivy refuses, its
+  message is shown.
 - Ivy does not say which dates belong to one repeating task, so the rule for moved dates can miss some (D56 A after piece 3 was
   built). Known cases:
   - The new day fits the rule and nothing else of the task is there: every 2 weeks, moved by one week to the same weekday

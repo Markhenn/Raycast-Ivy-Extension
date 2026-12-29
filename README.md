@@ -6,7 +6,7 @@ is scraped, synced twice or kept in a second copy.
 
 macOS only, and it needs Ivy 2.1.0 or later installed. The Agenda needs Ivy 2.1.1 or later.
 
-## What ships today (0.1.1.0)
+## What ships today (0.1.2.0)
 
 **Quick Add.** Press a hotkey, type a title, press return. The thought lands in Ivy as an idea,
 filed under the interest you choose once in settings, with no day attached and no form to fill in.

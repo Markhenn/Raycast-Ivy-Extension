@@ -72,5 +72,5 @@
     "test:live": "IVY_LIVE=1 vitest run --config vitest.live.config.mts",
     "test:live-agenda": "IVY_LIVE_AGENDA=1 vitest run --config vitest.live-agenda.config.mts"
   },
-  "version": "0.1.1"
+  "version": "0.1.2"
 }
