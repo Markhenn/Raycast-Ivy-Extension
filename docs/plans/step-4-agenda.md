@@ -2,7 +2,7 @@
 
 A Raycast command, "Agenda": everything planned in Ivy in one list, in date order, with six actions.
 
-**The spec is `docs/specs/agenda.examples.md`** (21 rules, 130 examples). This plan says how to build it and does not
+**The spec is `docs/specs/agenda.examples.md`** (22 rules, 161 examples). This plan says how to build it and does not
 repeat it. Rule and example IDs below are from that map unless they say "adapter". Where the design
 (`docs/designs/raycast-ivy-extension.md`) disagrees, the map wins. A scope change goes into the map before this plan is
 approved.
@@ -12,7 +12,9 @@ day, after it was built: where "today has ended" is read, what is dropped before
 module (E1.7, E2.8, E2.9). Corrected again after piece 2 was built and read by several readers (Mark, 2026-12-29): 62
 days ahead instead of 7, the check asks for the day too, a failure is tried again by itself, and each opening makes its
 own reading. The same task at two times is two rows (D36 A), and tasks that repeat after
-completion are never merged (D37 A). A row says so while Ivy isn't running (D39 A).
+completion are never merged (D37 A). A row says so while Ivy isn't running (D39 A). Piece 3 brought in line with the live
+write test after it ran (Mark, 2026-12-29): moved dates get rows of their own, and Complete never sends a day (D47 A and D48 A
+after the live test).
 
 ## Pieces, one after another
 
@@ -22,7 +24,7 @@ Each piece is its own branch and PR, merged and checked against the map before t
 |---|---|---|---|---|
 | 1 Reading | R1 to R6, without E5.6 | `src/agenda-read.ts`, `src/agenda-day.ts`, `src/agenda.test.ts`, `src/agenda-real.test.ts`, `test-fixtures/fake-ivy.ts`, `scripts/agenda-examples.sh` | `src/lib/types.ts`, `eslint.config.js`, `CLAUDE.md`, `.gstack/pregate.json` | the wrapper `scripts/agenda-examples.sh`, plus R6 against the real Ivy, read-only |
 | 2 The list | R7 to R11, R19, R20 without E20.6, R21 | `src/agenda-view.ts`, `src/agenda-control.ts`, `src/agenda.tsx` | `package.json`, `README.md`, `src/lib/ivy.ts`, the adapter map, the map | the wrapper, and opening the command in Raycast: the list is right, nothing can be changed yet |
-| 3 The actions | R12 to R18, E5.6, E20.6 | `src/agenda.live.test.ts` | `src/lib/ivy.ts`, the adapter map, the two existing `*.live.test.ts`, the map, and the piece 2 files | the live write test first, then the wrapper, then each action by hand on a `[TEST]` task |
+| 3 The actions | R12 to R18, R3 with E3.10 to E3.17, E5.6, E20.6 | none; the live write test and its files are there already | `src/lib/ivy.ts`, the adapter map, the map, `src/agenda-read.ts`, `src/agenda-day.ts`, `src/agenda-view.ts`, `src/agenda-control.ts`, `src/agenda.tsx`, and the tests | the wrapper, then each action by hand on a `[TEST]` task |
 
 Pieces 1 and 2 cannot change anything in Ivy. A revert undoes them. Piece 3 writes to the real task list, and a revert
 does not bring back a task that was wrongly completed or moved, so its PR gets gstack's second look.
@@ -32,8 +34,9 @@ does not bring back a task that was wrongly completed or moved, so its PR gets g
 ## Before building
 
 - Run `npm install` first; a new workspace has no `node_modules`.
-- **Never change anything in the real Ivy.** No `npm run test:live`, no `IVY_LIVE=1`, and don't open Ivy: opening it, like
-  any write, moves unfinished tasks of ended days back to Ideas. The live write test in piece 3 waits for Mark's word.
+- **Never change anything in the real Ivy.** No `npm run test:live`, no `npm run test:live-agenda`, no `IVY_LIVE=1`, no
+  `IVY_LIVE_AGENDA=1`, and don't open Ivy: opening it, like
+  any write, moves unfinished tasks of ended days back to Ideas. The live write test is done and does not run again.
 - Call Ivy by its real path, never through a symlink (`CLAUDE.md` says why). Reading is fine: `npm test` does it.
 - The repository is public. See "Privacy boundary".
 - A new test needs its example in the map first. Never quote another map's example ID in a test name.
@@ -99,6 +102,7 @@ the same IDs, so an agenda test in there would count for the wrong map.
 5. Drop finished items and ideas, which leaves what is planned (R1). Mark look-only rows (R4), then keep one row per
    task that repeats on a schedule (R3). Two rows are the same scheduled task when title, interest id, `repeat` and
    `time` are all equal; two without a time count as equal (E3.7). A task with `repeatAfter` is never merged (E3.9).
+   Piece 3 adds the rows for moved dates here, see "Moved dates get a row".
 6. Drop the note `overdue-days-pending`, which every reply carries and which is normal. Keep any other note once, however
    many replies carry it (E5.5). Showing it is E5.6, in piece 3.
 
@@ -168,51 +172,61 @@ alone would not notice Ivy renaming one. If the index has no task at all it fail
 
 ## Piece 3: the actions
 
-**First step, before any action code: the live write test** (D54 A). Its result decides which actions exist.
+**Done: the live write test** (D54 A), run on Mark's word on 2026-12-29 against Ivy 2.1.1 (439), before and after Begin Day.
+`src/agenda.live.test.ts` with its steps in `test-fixtures/agenda-live-steps.ts`, and its own command
+`npm run test:live-agenda`. It is not run again: the four `[TEST] Repeat` tasks Mark made for it are used up. When one of them
+is missing the test stops and changes nothing. It does not make them itself, because cleaning up a series takes `--following`,
+which deletes many dates at once. The map has the answers, measured, and so does the invented Ivy:
 
-It works on `[TEST]` tasks only. **For the repeating cases Mark makes four in Ivy, `[TEST] Repeat 1` to `[TEST] Repeat
-4`, each repeating every day from today** (Mark, D57). A test takes the one it needs by its exact title and makes it
-itself when it is missing, so the suite also runs later without Mark. One-off tasks it makes itself, titled `[TEST]
-raycast-ivy-live-…`, with no interest. **Every task any test or hand check makes in the real Ivy starts with
-`[TEST]`** (Mark, D54), so Mark knows it for a test task wherever it turns up. The two existing write suites get the
-prefix in the same step. The code behind it stays, because the clean-up searches for it.
-
-| Question in the map | What the test does |
+| Question | Answer |
 |---|---|
-| R15, a past day | a one-off task on a later day, `task complete --on=yesterday`; another with `--on=today` |
-| R15, a task on today | the same two on a one-off task on today, noting whether today is planning or going |
-| R17, the reply | the field names of the replies to `task complete` and `task move` |
-| R18, one date only | the four daily tasks, one per case: complete today's date; move one date; send one to Ideas; complete a later date as today. For each: check that Ivy knows the chosen date's id, read the dates around it, make the change, read them again |
+| Does an action on one date touch another date? (R18) | No, for none of the four kinds of change. All actions stay. |
+| Where is a completed task? (R14, R15) | On its planned day, also when that day is still to come. Only Ivy's journal has the day it was done. |
+| `task complete` without `--on` | Works on a task of a later day too. The journal has the real time. |
+| `task complete --on=<day>` | A later task: today and yesterday accepted. A task on today: the same while today is planning; once it is going, both are refused with `day-going`. The journal says 12:00. |
+| What the replies carry (E17.13) | `changed[]` without the task's day for a completion, `moved[]` and `to` for a move, `sync` for both. |
+| What a moved date keeps (E18.5) | Its id, repeat rule and time. |
+| What a date sent to Ideas keeps (E18.6) | Its id and repeat rule. Its time is gone, also after planning it again. |
 
-Four tasks and not one, because completing today's date would already break what the fourth case has to show. The test
-needs `--repeat` and `--following`, which the extension itself never sends. It calls Ivy directly for those, as
-`src/lib/ivy.live.test.ts` does, so `*.live.test.ts` is exempt from the lint rule on starting processes. Each case is its
-own test with its own time limit, and clean-up has a separate one.
-
-**Every change goes through one helper that first reads the task and refuses when its title does not start with `[TEST]`.**
-So the test cannot touch a task Mark uses.
-
-Clean-up deletes what the test made, a series with `--following`. Then it looks for its own titles, by search and in
-the 63 days, because a calculated date has no stored task a search could find. It fails if one of them is still open,
-and it prints which completed or canceled ones stay in Ivy's history. Mark's four are not part of that: they stay
-until Mark has looked at them and says they can go.
-
-The test runs twice on one day, before and after Begin Day, because R15's answer for a task on today depends on it.
-The help text already suggests one answer: `--on` is for "an idea or a task on a day still planning", and `day-going`
-is one of its errors. So Complete on… will probably be refused for a task on today once the day has begun.
-
-Side effects on the real Ivy: the made-up tasks sync to Mark's other devices for a few seconds, and, like any write, it
-moves unfinished tasks of ended days back to Ideas. **It runs only when Mark says so, each time.**
+**Not measured,** so look at it in the hand check: the plain `task complete` on a *later* date of a repeating task. It was measured
+on today's date of one (E18.1) and on a later task that does not repeat (E17.13), and with `--on=today` on a later date (E18.4).
 
 Then, in this order:
 
-1. **What repeating rows keep** (R18, D57 A): one result per kind of change, namely complete today's date, complete a later
-   date, move to a day, move to Ideas. The action table leaves out only the kind that changed other dates.
+1. **Moved dates get a row** (R3, E3.10 to E3.17; D47 A after the live test), in `src/agenda-read.ts`, where the merge is.
+   So the row is there after every reading, whoever moved the date.
+   - `parseSchedule()` moves from `agenda-view.ts` to `agenda-day.ts`, gives days as data instead of words, and gets a
+     neighbour `fitsSchedule(day, schedule)`: yes, no, or "the rule names no day". The words stay in the view. One parser, so
+     the list never judges a rule it cannot also read out.
+   - `onePerSeries()` then works per group of equal `seriesKey()`:
+     1. A date that does not fit its rule is a row and leaves the group.
+     2. Count the entries of each day that is left. `usual` is the count most days have, the smaller one when two are level.
+     3. The first `usual` entries in date order are rows. Normally that is one, the earliest date, as today.
+     4. On a day with more than `usual`, every entry is a row.
+     5. A rule the parser does not know: only the earliest date is a row, as today.
+   - Step 2 is there for E3.13. With "more than one on a day" alone, two separate tasks with one name would have two rows on
+     every day they share.
+   - R4 stays as it is, so of two entries on one day the one Ivy calculated is look-only and the moved one is not.
+   - Two existing tests change with it. The second test of E3.1 has a weekday task on 2027-03-20, a Saturday, which is a row
+     of its own from now on: take 2027-03-19. The whole run of E22.10 in `src/agenda-live-steps.test.ts` expects the moved
+     date `hidden behind its series`: it is `own row` now.
 2. **Adapter:** `IvyOptions` gets `on` and `to`, with `--on` and `--to` in `OPTION_FLAGS`. Its map gets an example first
    (see "Changes to the maps"). Its test checks the real argument list, because an option that is declared but never
    sent passes the type check.
 3. **Which actions a row has** (R12) and the call each one makes (R14 to R16), both in `agenda-view.ts`, as one table:
-   title, shortcut, and what to run. `agenda.tsx` draws the table and has no action of its own.
+   title, shortcut, and what to run. `agenda.tsx` draws the table and has no action of its own. In this order:
+
+   | Action | Key | On which rows | What it runs | Message (R17) |
+   |---|---|---|---|---|
+   | Open in Ivy | Return | all | the link, see 5 | none, the window closes |
+   | Complete | Command+Return | all but look-only | `task complete <id>`, never with `--on` | `Completed: <title>` |
+   | Complete on… | Command+Shift+Return | all but look-only (D49 is open) | `task complete --on=<day> <id>` | `Completed on Mon 28 Dec: <title>`, the day picked |
+   | Move to a Day | Command+S | all but look-only | `task move --to=<day> <id>` | `Moved to Fri 14 May 2027: <title>` |
+   | Move to Tomorrow | Command+T | all but look-only and tomorrow's | `task move --to=tomorrow <id>` | `Moved to Wed 30 Dec: <title>` |
+   | Move to Ideas | Command+I | all but look-only | `task move --to=ideas <id>` | `Moved to Ideas: <title>` |
+
+   **D49, open:** whether Complete on… is offered for tasks on today once the day has begun; if not, `AgendaReading` also has to
+   say whether today is going.
 4. **Running one** (R17), in `agenda-control.ts`: refuse if one is running, run it, show the message, read again
    with `begin(read)`, so that the reading starts after the action and is not one already running (E17.1).
    The "one is running" flag is an ordinary variable set before the first `await`. React state would change too late
@@ -226,7 +240,9 @@ Then, in this order:
 Details that are easy to get wrong:
 
 - No `produces` on these writes. An envelope with `ok: true` is a success; the message uses the title already in the
-  list.
+  list. The reply could not give it for a move, which names no field of the task (E17.13).
+- A completed task stays on its planned day in Ivy. Its row goes because it is no longer open (R1), not because it moved. So
+  the message says when it was done and never where the task is (E17.12).
 - `unconfirmed` gets its own words here (E17.6), shown only after the list has been read again. Before that, "the list
   shows what Ivy has now" would be false. If reading fails, the failure screen appears instead. The adapter's text says
   "before adding again", which fits Quick Add.
@@ -238,8 +254,8 @@ Details that are easy to get wrong:
   list current.
 - The date picker returns a local midnight. `agenda-day.ts` reads year, month and day from it in local time and never
   goes through `toISOString` (E16.4). `min` and `max` are built from Ivy's today, not the Mac's (E2.4).
-- `min` and `max` only limit what the picker offers. Ivy refuses a wrong day itself (`day-later`, `day-done`), and its
-  message is shown.
+- `min` and `max` only limit what the picker offers. Ivy refuses a wrong day itself (`day-later`, `day-done`, `day-going`),
+  and its message is shown.
 
 ## Tests
 
@@ -250,12 +266,14 @@ Details that are easy to get wrong:
   files do not exist yet, so its tests call `readAgenda` directly.
 - **The invented Ivy** is `test-fixtures/fake-ivy.ts`, a function passed in as `IvyDeps.exec`. It gets the finished
   argument list, answers with Ivy's JSON from an invented dataset and remembers changes in memory. It is not a program:
-  one reading makes 102 calls, and 130 examples would start thousands of processes. That the adapter starts a real
+  one reading makes 102 calls, and 161 examples would start thousands of processes. That the adapter starts a real
   process is already tested in `src/lib/ivy.test.ts`.
 - **Unit tests** only where the end-to-end run cannot show it or would need a dataset per line: the repeat words (R9), the
   picker's date under two time zones (E16.4), at most 8 calls at a time (E2.8).
 - **`src/agenda-real.test.ts`** holds R6: the real Ivy, read-only, part of `npm test`.
-- **`src/agenda.live.test.ts`** holds R15 and R18: the live write test.
+- **`src/agenda.live.test.ts`** holds R18, E15.5, E15.6 and E17.13: the live write test, done. `src/agenda-live-steps.test.ts`
+  runs its steps against the invented Ivy and holds R22. The call and the result of E15.1 and E15.4 are tested in
+  `src/agenda.test.ts` like every other action, now that the invented Ivy answers as measured.
 - **`agenda.tsx` has no automated test** beyond `tsc` and lint. It is checked by hand in Raycast: the keys, the loading bar,
   E10.4 and E10.5, the picker's limits, the window closing after Return, and what a second opening shows (E11.5, E20.3).
   For the actions the hand check uses `[TEST]` tasks, which stay until Mark has looked at them.
@@ -264,7 +282,8 @@ Details that are easy to get wrong:
   `@raycast/api` only in `agenda.tsx`. `npx ray lint` runs them.
 - **Every new test gets a guard proof:** remove the guard, see it fail, name that failure in the report.
 - The ID check (every example is named by a test) runs with `--only` for pieces 1 and 2, and in full after piece 3. The
-  list for `--only` is every example of R1 to R11 and R19 to R21, except E5.6 and E20.6:
+  list for `--only` is every example of R1 to R11 and R19 to R22, except E3.10 to E3.17, E5.6 and E20.6, plus the ones the live
+  test names:
 
   ```sh
   bash ~/.claude/skills/example-spec/scripts/check-example-ids.sh \
@@ -307,8 +326,8 @@ Piece 1 then shows once that it stops something: skip one example's test, run it
 **Examples the wrapper cannot see** are listed under `## Not End to End` in the map, each with its reason. There are two
 kinds:
 
-- **For good, 16 lines:** what only the live write test, Ivy itself or a check by hand in Raycast can show (E10.1 to E10.5,
-  E13.1, E15.1, E15.4, E18.1 to E18.4, E20.3, E21.7, E21.9, E21.10).
+- **For good, 19 lines:** what only the live write test, Ivy itself or a check by hand in Raycast can show (E10.1 to E10.5,
+  E13.1, E15.5, E15.6, E17.13, E18.1 to E18.6, E20.3, E21.7, E21.9, E21.10).
 - **Until built:** `piece 2, not built yet` and `piece 3, not built yet`. The piece that builds an example deletes its line.
   The tool does not notice a line left behind, so each piece ends with a search that must find nothing:
 
@@ -319,8 +338,8 @@ kinds:
 
 **A line there does not free an example from the ID check**, which still wants a test with its name (tried 2026-12-29).
 So E10.1 to E10.5, E13.1, E20.3, E21.7, E21.9 and E21.10 also get a test of our own part: the row's `keywords`, the fixed section
-order, the empty screen, the link that is sent, the check that is overdue after a minute, the action that opens Ivy. R15
-and R18 are named by the live test.
+order, the empty screen, the link that is sent, the check that is overdue after a minute, the action that opens Ivy. E15.5,
+E15.6, E17.13 and R18 are named by the live test.
 
 ## Changes to the maps
 
@@ -331,19 +350,21 @@ and R18 are named by the live test.
   names them.
 - **Done** (D39 A): R21 with E21.1 to E21.10, R19 and E6.2 reworded.
 - **First commit of piece 2:** adapter E1.6: `options: { since: "<token>" }` -> `--since=<token>`.
-- **First commit of piece 3:** adapter E1.7: `options: { on: "today" }` -> `--on=today`; `options: { to: "2027-05-14" }` ->
+- **First commit of piece 3:** adapter E1.7: `options: { on: "2026-12-28" }` -> `--on=2026-12-28`; `options: { to: "2027-05-14" }` ->
   `--to=2027-05-14`. Neither goes in earlier, because the adapter's ID check is green today and an example without a test turns it red.
 - **Done** (2026-12-29, after piece 1 was built): E1.7 and E2.9; E6.2 no longer names `dayState`, which no rule reads.
 - **Done** (2026-12-29): `## Not End to End`, see "The command `/gstack-ship` runs".
-- **After the live test:** E15.4 describes a dropped action and cannot be tested. Either it goes, or E15.1 to E15.3 do. The
-  same for R18. Every example that names a dropped action changes with it: E12.1, E12.2, E17.12.
+- **Done** (Mark, 2026-12-29, after the live test): R3 with E3.10 to E3.17; R14 to R16, R18, E14.1 to E14.3, E15.1, E15.3 to
+  E15.6, E17.12, E17.13 and E18.4 to E18.6 say what Ivy does; R22; the answered questions are gone. No action was dropped.
+- **Open, D50:** Mark confirms the lines marked `(proposed)`. Until then `scripts/agenda-examples.sh` fails on them, and only
+  on them.
 
 ## Existing defects fixed on the way
 
 Both were found by the Codex review and are in files this plan changes anyway.
 
 - `src/quick-add.live.test.ts` compares a real interest title with `toBe`, so a failure prints it. Compare to true or
-  false instead. Fixed with the `[TEST]` prefix, first step of piece 3.
+  false instead. Done with the `[TEST]` prefix, together with the live write test.
 - `CLAUDE.md` says `npm run typecheck` covers `type-tests/`. It does not: `src/lib/ivy.test.ts` compiles those fixtures.
   Corrected in piece 1.
 
@@ -357,8 +378,11 @@ Both were found by the Codex review and are in files this plan changes anyway.
 
 ## Known limits this plan accepts
 
-- After Done for Today, Command+Return on a later task may be refused, because a day that is done takes no tasks. Ivy's
-  message is shown. The live test can only confirm this on an evening when today is done.
+- After Done for Today, Command+Return on a later task should still work: Ivy's help says it completes a task whatever its
+  day's state. Not measured. If Ivy refuses, its message is shown.
+- A moved date stays hidden when its new day fits the rule and nothing else of the task is there: every 2 weeks, moved by one
+  week to the same weekday (E3.15), or moved further than the 62 days read, where the series' own date is not seen.
+- Of two rows for one task on one day, usually one is look-only: its id is not known to Ivy. The moved one has all actions.
 - An open list can be up to about 5 seconds behind Ivy while Ivy answers as quickly as usual, about 6 when the change
   falls into a running reading, and up to a minute longer after several failures in a row. An action in that moment
   still goes to the task whose title was picked.
@@ -382,6 +406,13 @@ Both were found by the Codex review and are in files this plan changes anyway.
 - **D39 A** (Mark, 2026-12-29, after the hand test of piece 2): while Ivy isn't running, a row says that changes from other
   devices may be missing, and Return on it opens Ivy. No sync by the Agenda. That became R21.
 
+After the live test. Its numbers were used before, for other decisions, so the map says "after the live test" beside them:
+
+- **D47 A** (Mark, 2026-12-29): a repeating date gets a row of its own when it can be recognised as moved. That became R3.
+- **D48 A** (Mark, 2026-12-29): Complete uses the plain `task complete` everywhere, without `--on=today`. That became R14.
+- **D49, open:** whether Complete on… is offered for tasks on today once the day has begun.
+- **D50, open:** the confirmation of the `(proposed)` lines.
+
 ## Decision ledger
 
 Review by `/plan-eng-review`, 2026-12-29. Target: this file. Outside review: Codex (gpt-6.3-astra), completed, 14 findings.
@@ -404,6 +435,7 @@ Recommendation: A
 State: approved
 Actual answer: D57: A, with test tasks made by Mark (Mark, chat, 2026-12-29)
 Accepted scope: map R18 as reworded; one result per kind of change
+Result, 2026-12-29: no kind of change touched another date, so every action stays
 
 ### R2: look again before changing a task
 Finding: Codex 3, High, confidence 7/10, stated case milder than its label; piece 3, "Running one"
@@ -439,17 +471,17 @@ Approval readiness: PASS. Checked D54 to D59, each answered by Mark in chat on 2
 - quantities: n/a: no amounts
 - periods-dates: Ivy's today and whether Ivy runs from `status`, asked again by every check, whether it has ended from `day show` for today, days from `addDays()` in `src/agenda-day.ts` | check: test E2.4 with the Mac's clock set to another day, and tests E2.9, E20.9 and E21.3
 - outcomes-repeats: every `IvyResult` kind other than `ok` ends the reading as that failure; reading again is always safe, and every reading is a new one | check: tests E5.1, E5.2 and E11.5
-- keys: a task by its id; a task that repeats on a schedule by title, interest id, repeat rule and time in `seriesKey()`, one that repeats after completion by its id | check: tests E2.2, E3.2, E3.4, E3.7 and E3.9
+- keys: a task by its id; a task that repeats on a schedule by title, interest id, repeat rule and time in `seriesKey()`, one that repeats after completion by its id; a date that does not fit its rule, or one of more than usual on a day, is a row beside its series | check: tests E2.2, E3.2, E3.4, E3.7 and E3.9 to E3.17
 
 ### Module: src/agenda-day.ts
-- boundaries: `toIvyDay(date)` takes the picker's `Date` or null; null gives no day | check: test E16.5
+- boundaries: `toIvyDay(date)` takes the picker's `Date` or null; null gives no day. `parseSchedule(rule)` takes Ivy's rule; one it does not know in full gives nothing, and its dates stay merged | check: tests E16.5, E3.16 and E9.5
 - checks: n/a: no gate in this module
 - shapes: a day is Ivy's `YYYY-MM-DD` string everywhere, a `Date` only at the picker | check: `npm run typecheck`
-- copies: the weekday and month names exist here only | check: tests E7.2 and E17.2 read the same formatter
+- copies: the weekday and month names exist here only, and so does the reading of a repeat rule, which the merge and the words both use | check: tests E7.2 and E17.2 read the same formatter, E3.10 and E9.1 the same parser
 - private-data: n/a: dates without a task
 - files-processes: n/a: pure functions
 - quantities: n/a: no amounts
-- periods-dates: `addDays()`, `formatDay()`, `toIvyDay()`, `toPickerDate()`; calendar arithmetic in UTC, the picker in local time | check: test E16.4 run with `TZ=Europe/Berlin` and `TZ=America/New_York`
+- periods-dates: `addDays()`, `formatDay()`, `fitsSchedule()`, `toIvyDay()`, `toPickerDate()`; calendar arithmetic in UTC, the picker in local time | check: test E16.4 run with `TZ=Europe/Berlin` and `TZ=America/New_York`, and tests E3.10, E3.14 and E3.17
 - outcomes-repeats: n/a: no external call
 - keys: n/a: no records
 
@@ -505,7 +537,7 @@ Approval readiness: PASS. Checked D54 to D59, each answered by Mark in chat on 2
 - boundaries: the argument list the adapter built; an unknown command or flag answers with Ivy's `usage` error | check: tests E14.1 and E16.1, which fail when a flag is wrong
 - checks: the fake's replies go through the same `shapeOf()` comparison as the real ones | check: tests E6.1 and E6.2
 - shapes: replies follow the shapes measured for the maps | check: tests E6.1 and E6.2
-- copies: it copies Ivy's behaviour; the real Ivy is the source | check: R6 and the live write test
+- copies: it copies Ivy's behaviour; the real Ivy is the source. What `task complete`, `task move` and `journal list` answer is measured, `task add` and `task delete` follow Ivy's help, and the file says which | check: R6, and the live write test's result against test E22.10
 - private-data: invented values only | check: reading the dataset by eye before the commit
 - files-processes: n/a: a function with its state in memory
 - quantities: n/a: no amounts
@@ -577,12 +609,12 @@ Sequential implementation, no parallelization opportunity: each piece builds on 
   - Surfaced by: the plan; D55, D58
   - Files: see "Pieces"
   - Verify: as T1, plus the hand check in Raycast; no "piece 2, not built yet" line left
-- [ ] **T3 (P1, human: ~3h / CC: ~20min)** — piece 3, first step — the live write test and the `[TEST]` prefix
+- [x] **T3 (P1, human: ~3h / CC: ~20min)** — piece 3, first step — the live write test and the `[TEST]` prefix
   - Surfaced by: D54, D57; Codex 2, 5, 11 and 12
   - Files: `src/agenda.live.test.ts`, the two existing `*.live.test.ts`
-  - Verify: Mark's go-ahead, then the run; its results go into the map
-- [ ] **T4 (P1, human: ~2 days / CC: ~1h)** — piece 3 — the actions the live test allows
-  - Surfaced by: the plan; Codex 1, 9 and 10; D59
+  - Verify: Mark's go-ahead, then the run; its results go into the map. Done on 2026-12-29, results under "Piece 3"
+- [ ] **T4 (P1, human: ~2 days / CC: ~1h)** — piece 3 — moved dates get a row, then the six actions
+  - Surfaced by: the plan; Codex 1, 9 and 10; D59; D47 and D48 after the live test
   - Files: see "Pieces"
   - Verify: as T1, the hand check on `[TEST]` tasks, the full ID check; no "not built yet" line left
 

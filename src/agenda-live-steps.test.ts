@@ -441,8 +441,16 @@ describe("R22: the live write test keeps to its own tasks", () => {
     expect(results.laterYesterday).toMatchObject(later);
     expect(results.todayToday).toMatchObject({ ...accepted, day: TODAY });
     expect(results.todayYesterday).toMatchObject({ ...accepted, day: TODAY });
-    expect(results.replies.moveFields).toContain("moved[].id");
-    expect(results.replies.completeFields).toContain("completed[].id");
+    // The replies as measured: a move names no fields of the task, and a completion does not say its day.
+    expect(results.replies.moveFields).toEqual(["moved[]", "to", "sync (app)"]);
+    const completeFields = ["id", "state", "supertask", "title"];
+    expect([...results.replies.completeFields].sort()).toEqual([
+      ...completeFields.map((name) => `changed[].${name}`),
+      "sync (app)",
+    ]);
+    expect(lines.find((line) => /Repeat 1.*Reply/.test(line))).toMatch(
+      /changed\[\]\.interest\.id.*changed\[\]\.repeat/,
+    );
     const kept = { changedDays: [], cameBack: false, newIds: false };
     expect(results.completed).toMatchObject({
       ...kept,
@@ -520,18 +528,21 @@ describe("R22: the live write test keeps to its own tasks", () => {
     },
   );
 
-  it("E22.10: today is going, and Ivy refuses --on for a task on today -> refused, with Ivy's code, the task unchanged", async () => {
-    const { live, lines } = start([], { dayState: "going" });
+  it.each(["today", "yesterday"] as const)(
+    "E22.10: today is going, and Ivy refuses --on=%s for a task on today -> refused, with Ivy's code, the task unchanged",
+    async (on) => {
+      const { live, lines } = start([], { dayState: "going" });
 
-    expect(await live.completeOneOffOn("today", "today")).toMatchObject({
-      answer: "refused",
-      code: "day-going",
-      dayState: "going",
-    });
-    expect(lines.at(-1)).toContain(
-      'today is going (Ivy 2.1.1): REFUSED with "day-going", nothing changed',
-    );
-  });
+      expect(await live.completeOneOffOn("today", on)).toMatchObject({
+        answer: "refused",
+        code: "day-going",
+        dayState: "going",
+      });
+      expect(lines.at(-1)).toContain(
+        'today is going (Ivy 2.1.1): REFUSED with "day-going", nothing changed',
+      );
+    },
+  );
 
   it("E22.10: Ivy accepts --on=yesterday, but the task is on a day nobody named -> neither accepted nor refused", async () => {
     const { ivy, live, dataset } = start([]);
@@ -774,7 +785,7 @@ describe("R22: something is not as expected", () => {
     await failureOf(live.moveDate());
 
     expect(lines.join("\n")).toContain("accepted");
-    expect(lines.join("\n")).toContain("moved[].id");
+    expect(lines.join("\n")).toContain("moved[], to");
   });
 
   it("E22.8: Ivy never confirms an add and saves it after the clean-up has looked -> its title is named as possibly left", async () => {
@@ -1047,23 +1058,32 @@ describe("R22: something is not as expected", () => {
   });
 
   it("E22.18: the test's own task is completed with --on=yesterday -> the day and moment the journal has it on are written down, and no other entry", async () => {
-    const doneOn = "2026-12-28";
+    const doneAt = "2026-12-28T12:00:00+01:00";
     const { live, lines, dataset } = begin([
       {
         title: `${OWN}later-on-yesterday, by hand`,
         state: "completed",
-        doneOn,
+        doneAt,
       },
     ]);
-    Object.assign(dataset.tasks[0], { state: "completed", doneOn });
+    Object.assign(dataset.tasks[0], { state: "completed", doneAt });
 
     await live.completeOneOffOn("a later day", "yesterday");
 
     expect(lines.at(-1)).toMatch(
-      /journal \(2026-12-28 to 2027-03-01\): on 2026-12-28 \(task, at 2026-12-28T10:00:00\+01:00\)\.$/,
+      /journal \(2026-12-28 to 2027-03-01\): on 2026-12-28 \(task, at 2026-12-28T12:00:00\+01:00\)\.$/,
     );
     expect(lines.join("\n")).not.toContain(PLUMBER);
     expect(lines.join("\n")).not.toContain("by hand");
+  });
+
+  it("E22.18: a task of a later day is completed without a day -> the journal has it on today, with the time it was done, not 12:00", async () => {
+    const { live, lines } = begin();
+
+    await live.replies();
+
+    expect(lines.at(-1)).toMatch(/: on 2026-12-29 \(task, at 2026-12-29T/);
+    expect(lines.at(-1)).not.toContain("T12:00:00");
   });
 
   it("E22.18: the journal has no entry with that title, or has it under another id -> written down", async () => {

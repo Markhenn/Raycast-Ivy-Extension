@@ -10,7 +10,7 @@ step 4 of the design. Three pieces, built one after another, each checked by its
 
 - **Piece 1, reading:** R1 to R6. No Raycast import.
 - **Piece 2, the list:** R7 to R11 and R19 to R21.
-- **Piece 3, the actions:** R12 to R18.
+- **Piece 3, the actions:** R12 to R18, and the rows for moved dates (R3, E3.10 to E3.17).
 
 Where this map and `docs/designs/raycast-ivy-extension.md` disagree, this map wins: the design was
 written against Ivy 2.1.0. Dropped from it: the 30-day scan and its setting, the Deep Sweep command,
@@ -19,6 +19,9 @@ and events: Ivy 2.1.1's own help says that reminders and calendar events aren't 
 
 Every task, interest and date below is invented. In every example Ivy's today is Tue 29 Dec 2026
 unless it says otherwise. Facts marked "measured" come from Ivy 2.1.1 (439), 2026-12-28 and 29.
+What Ivy does with a change was measured by the live write test on 2026-12-29, on `[TEST]` tasks.
+
+"After the live test" beside a decision tells it from an older one with the same number.
 
 Three words the rules share:
 
@@ -30,7 +33,7 @@ Three words the rules share:
 
 - R1 [test]: A task is **planned** when it is open and on a day that has not ended. A day has ended when it is before Ivy's today, or is today and today is marked done. Only planned tasks are in the Agenda (D51 A). Every other rule uses this definition.
 - R2 [test]: Reading asks `status` first, then `changes` for a token (R20), then the index, then `task search` once for each letter a to z and digit 0 to 9, then `day show` for today and the 62 days after it: 102 calls. No two months are longer than 62 days, so everything up to two months away is read. The results are merged into one list with each task once (D39 A, D43 B). Which day is today is asked again by every check (R20).
-- R3 [test]: A task that repeats on a schedule is one row, at its earliest planned date (D40 A). A task that repeats after completion always has a row of its own (D37 A). Two tasks are the same scheduled task when title, interest, repeat rule and time are all equal, because Ivy gives a series no id of its own (measured); two without a time count as equal (D36 A).
+- R3 [test]: A task that repeats on a schedule is one row, at its earliest planned date (D40 A), and a date that can be recognised as moved has a row of its own (D47 A after the live test). It can be recognised in two ways: its day does not fit the repeat rule, or the same task is there more than once on that day; then every entry of that day has a row. A task that repeats after completion always has a row of its own (D37 A). Two tasks are the same scheduled task when title, interest, repeat rule and time are all equal, because Ivy gives a series no id of its own (measured); two without a time count as equal (D36 A). Whether a day fits can be judged for rules that name weekdays (`Every Friday`), days of the month (`Monthly on the 1st`) or a weekday's place in the month (`Monthly on the last Saturday`), but not which weeks or months "every 2" or "every 3" means. For the other rules R9 has words for, only "more than once" counts. A rule R9 does not know stays one row.
 - R4 [test]: A row is look-only when it repeats on a schedule, is on the day after tomorrow or later, and its id is in neither the index nor a search result (D43 B).
 - R5 [test]: Reading is all or nothing: one failed call and there is no list, only the failure (D50 A).
 - R6 [live]: The real Ivy's replies carry the fields these rules read. A read-only test in the everyday suite holds this; it asserts field names and types and never prints a title.
@@ -41,11 +44,11 @@ Three words the rules share:
 - R11 [test]: After opening there is a loading bar and no rows until the reading is done; while an open list is read again, the old rows stay, with the loading bar. A failure shows Ivy's own message and "Try Again" (D50 A), and goes away by itself once Ivy answers (R20). An opening shows only what was read after it began, and nothing is kept on disk between openings.
 - R12 [test]: The actions, in this order, with these keys: Open in Ivy (Return), Complete (Command+Return), Complete on… (Command+Shift+Return), Move to a Day (Command+S), Move to Tomorrow (Command+T), Move to Ideas (Command+I). The first two keys come from the order, not from a setting (D38 A, D42, D45 A, D48 A, D52 A).
 - R13 [test]: Open in Ivy opens the exact task through `deeplink://action/<id>`, handed to Ivy by name (D41). The link is unpublished; if an Ivy update breaks it, Return only opens Ivy.
-- R14 [test]: Complete records today's task as completed where it is, and a task on a later day as completed today, without asking (D46 B, D48 A).
-- R15 [live]: Complete on… asks for a day, today at the latest, and records the task as completed on it (D48 A).
-- R16 [test]: Move to a Day opens Raycast's date picker, date only, today at the earliest. Move to Tomorrow and Move to Ideas ask nothing (D45 A).
+- R14 [test]: Complete marks the task as completed, without asking, with the plain `task complete` on every row (D46 B, D48 A after the live test). The task stays on its planned day, also when that day is still to come. Ivy's journal has it on today, at the time it was done (measured).
+- R15 [live]: Complete on… asks for the day the task was done, today at the latest, and completes it with `--on` that day (D48 A). The task stays on its planned day. Ivy's journal has it on the day picked, at 12:00 (measured). Once today has begun, Ivy refuses this for a task on today (measured for today and for yesterday as the day picked).
+- R16 [test]: Move to a Day opens Raycast's date picker, date only, today at the earliest. Move to Tomorrow and Move to Ideas ask nothing (D45 A). A date moved to another day keeps its id, repeat rule and time. Sent to Ideas it loses its time, and planning it again does not bring the time back (measured).
 - R17 [test]: After an action a one-line message says what happened, the list stays open and is read again, by a reading that starts after the action (D49 A).
-- R18 [live]: An action on one date of a repeating task leaves its other dates unchanged. Each kind of change is judged by its own live test: one that changes other dates is left off the rows where it would do that, and the others stay (D47 A, D57 A).
+- R18 [live]: An action on one date of a repeating task leaves its other dates unchanged. The live write test showed that for every kind of change: today's date completed, a later one completed, one moved to another day, one moved to Ideas. So all actions stay on the rows of repeating tasks that are not look-only (D47 A, D57 A).
 - R19 [test]: The README and the command's description in `package.json` say which kinds of task the Agenda can miss; the list itself does not (D53 A). It says one thing only: that Ivy isn't running (R21).
 - R20 [test]: While the list is open, it asks Ivy every 3 seconds which day it is (`status`) and whether anything changed (`changes --since`), and reads everything again when the day or anything else did. The day has to be asked for: the token can stay the same when only the day turns. So the list is never more than a few seconds behind Ivy (D58 A). After a failure it goes on by itself, waiting longer from try to try: 3, 6, 12, 24 and 48 seconds, then a minute each time.
 - R21 [test]: While Ivy isn't running, a row at the top of the list says so, and that changes from other devices may be missing (D39 A): a new task, but also that one was completed or moved there. Reads never reach iCloud (`ivy help sync`), so only a running Ivy brings in what was changed elsewhere. Return on the row opens Ivy; the Agenda never syncs by itself. `status` says whether Ivy runs (`appRunning`), in every reading and every check, and a change of it counts like a change of the day (R20). The row shows without planned tasks too, but not while loading or on a failure. Typing filters it like any other row; when nothing matches, the empty screen says the same and Return opens Ivy there too.
@@ -87,6 +90,14 @@ Three words the rules share:
 - E3.7: `Take the pills`, every day, interest Health, once at 08:00 and once at 20:00 -> two rows on 2026-12-29, one for each time.
 - E3.8: `Take the pills`, every day at 08:00, only its date 2026-12-31 set to 09:00 -> two rows: 08:00 on 2026-12-29 and 09:00 on 2026-12-31. Known and accepted: a date with a time of its own has a row of its own (D36 A).
 - E3.9: `Replace the filter`, interest Home, 3 months after completion, stored for 2027-01-08 and for 2027-01-20 -> two rows; they are two tasks (D37 A).
+- E3.10: `Water the plants`, every weekday, its date on Wed 2026-12-30 moved to Sat 2027-01-02 -> two rows: 2026-12-29 and 2027-01-02. A Saturday does not fit the rule.
+- E3.11: `Take the pills`, every day at 08:00, its date on 2026-12-30 moved to 2027-01-07, which has one already -> three rows: one on 2026-12-29 and two on 2027-01-07. Which of the two was moved is not told and does not matter.
+- E3.12: two separate tasks `Stretch`, both every Friday, interest Health, no time -> two rows on Fri 2027-01-01.
+- E3.13: (proposed) the same two tasks, which share every Friday after that too -> still two rows, not two on every Friday: as many rows as the task has entries on most of its days, and all entries of a day that has more.
+- E3.14: `Pay the rent`, monthly on the 1st, its date on 2027-01-01 moved to 2027-01-04 -> two rows: 2027-01-04 and 2027-02-01.
+- E3.15: `Clean the windows`, every 2 weeks on Monday, on 2027-01-04, its date on 2027-01-18 moved to Mon 2027-01-25 -> one row, on 2027-01-04; the moved date stays hidden. It is a Monday, nothing else of the task is there, and the rule does not say which weeks. Known and accepted (D47 A after the live test).
+- E3.16: `Read the paper`, `FREQ=WEEKLY`, which names no day, its date on Thu 2027-01-07 moved to Sat 2027-01-09 -> one row, at its earliest date. The same for any date of a rule this extension does not know (E9.5), also when two are on one day.
+- E3.17: (proposed) `Read the meters`, monthly on the 31st, on 2027-01-31 and 2027-02-28 -> one row, on 2027-01-31. The last day of a shorter month counts as fitting for the 29th to 31st, because what Ivy does there is not measured.
 
 ### R4: which rows are look-only
 
@@ -169,18 +180,18 @@ Three words the rules share:
 
 ### R14: Complete
 
-- E14.1: `Call the plumber`, on today -> `task complete` with no `--on`.
-- E14.2: `Renew the passport`, on 2027-05-14 -> `task complete` with `--on=today`.
-- E14.3: today is still planning, Begin Day never pressed -> E14.1 is the same; Ivy completes a task whatever its day's state (its help says so).
+- E14.1: `Call the plumber`, on today -> `task complete` without `--on`; it is completed, on 2026-12-29.
+- E14.2: `Renew the passport`, on 2027-05-14 -> `task complete` without `--on`; it is completed and still on 2027-05-14. Ivy's journal has it on 2026-12-29, at the time it was done.
+- E14.3: today is still planning, Begin Day never pressed -> E14.1 is the same (measured); Ivy completes a task whatever its day's state (its help says so).
 
 ### R15: Complete on…
 
-- E15.1: `Renew the passport`, on 2027-05-14, pick today -> recorded as completed on 2026-12-29. (contradicted by the live test, 2026-12-29: Ivy 2.1.1 accepts it and completes the task, but the task stays on its planned day; see Questions)
+- E15.1: `Renew the passport`, on 2027-05-14, pick today -> `task complete` with `--on=2026-12-29`; it is completed and still on 2027-05-14. Ivy's journal has it on 2026-12-29 at 12:00.
 - E15.2: the picker offers no day after today.
-- E15.3: Ivy refuses the day picked, for example with `day-done` -> Ivy's own message, and the task is unchanged.
-- E15.4: the live test shows Ivy accepts no day but today -> this action is dropped, because Complete already does that.
-- E15.5: (proposed) `Call the plumber`, on today, pick today -> while today is planning, recorded as completed on 2026-12-29. Once it is going, Ivy's help suggests the refusal `day-going`; then the task is unchanged. The live test writes down which.
-- E15.6: (proposed) `Call the plumber`, on today, pick 28 Dec -> recorded as completed on 2026-12-28, or refused by Ivy and unchanged. The live test writes down which, and whether today was planning or going.
+- E15.3: Ivy refuses the day picked, for example with `day-going`, because the day was begun while the picker was open -> Ivy's own message, and the task is unchanged.
+- E15.4: `Renew the passport`, on 2027-05-14, pick 28 Dec -> `task complete` with `--on=2026-12-28`; Ivy accepts a day that is over. The task is completed and still on 2027-05-14, and Ivy's journal has it on 2026-12-28 at 12:00.
+- E15.5: (proposed) `Call the plumber`, on today, pick today -> while today is planning, it is completed and still on 2026-12-29, and Ivy's journal has it on 2026-12-29 at 12:00. Once today is going, Ivy refuses with `day-going` and the task is unchanged.
+- E15.6: (proposed) `Call the plumber`, on today, pick 28 Dec -> while today is planning, it is completed and still on 2026-12-29, and Ivy's journal has it on 2026-12-28 at 12:00. Once today is going, Ivy refuses with `day-going` and the task is unchanged.
 
 ### R16: moving
 
@@ -203,17 +214,17 @@ Three words the rules share:
 - E17.9: while the list is read again -> the old rows stay visible until the new ones arrive.
 - E17.10: the action worked but reading again fails -> the failure screen of R11 replaces the old rows.
 - E17.11: Command+T on `Call the plumber`, today 2026-12-29 -> `Moved to Wed 30 Dec: Call the plumber` (D55 A).
-- E17.12: Complete on…, 28 Dec picked, on `Renew the passport` -> `Completed on Mon 28 Dec: Renew the passport` (D55 A).
-- E17.13: (proposed) `task move` and `task complete` on the real Ivy, for a made-up task -> the task is on its new day, then completed; the names of the fields both replies carry are written down, never a value.
+- E17.12: Complete on…, 28 Dec picked, on `Renew the passport` -> `Completed on Mon 28 Dec: Renew the passport` (D55 A). The message names the day it was done, not the day the task is on.
+- E17.13: (proposed) `task move` and `task complete` on the real Ivy, for a made-up task -> the task is on its new day, then completed, still on that day. Measured: the reply to a move has `moved[]` and `to`; the reply to a completion has `changed[]` with `id`, `state`, `supertask` and `title`, and `interest` and `repeat` when the task has them, but not its day; both have `sync`. Only the names are written down, never a value.
 
 ### R18: one date of a repeating task
 
 - E18.1: a made-up task repeating every day, today's date completed -> tomorrow's date is still open and still repeats.
 - E18.2: a second such task, one date moved to another day -> the dates after it are unchanged.
 - E18.3: a third such task, one date moved to Ideas -> the dates after it are unchanged.
-- E18.4: a fourth such task, a later date completed as today -> only that date is completed; the dates before and after it are still open.
-- E18.5: (proposed) the date moved in E18.2, looked at again -> written down: its id, repeat rule and time, how `day show`, the index and `task search` show it, and whether the Agenda gives it a row of its own or hides it behind the series (R3).
-- E18.6: (proposed) the date sent to Ideas in E18.3, looked at there, then planned on another day and looked at again -> the same is written down both times; the other dates are unchanged.
+- E18.4: a fourth such task, a later date completed with `--on=today` -> only that date is completed, and it stays on its day; Ivy's journal has it on today. The dates before and after it are still open.
+- E18.5: (proposed) the date moved in E18.2, looked at again -> the same id, repeat rule and time as before; `day show`, the index and `task search` all have it on its new day. That day has a date of the series too, so both have a row (E3.11).
+- E18.6: (proposed) the date sent to Ideas in E18.3, looked at there, then planned on another day and looked at again -> the same id and repeat rule both times, and no time any more. In Ideas it is not in the Agenda; planned again it has a row of its own, because its time differs from the series (R3). The other dates are unchanged.
 
 ### R19: saying what can be missing
 
@@ -276,6 +287,14 @@ Checked against the invented Ivy, in the everyday suite.
 
 ## Not End to End
 
+- E3.10: piece 3, not built yet
+- E3.11: piece 3, not built yet
+- E3.12: piece 3, not built yet
+- E3.13: piece 3, not built yet
+- E3.14: piece 3, not built yet
+- E3.15: piece 3, not built yet
+- E3.16: piece 3, not built yet
+- E3.17: piece 3, not built yet
 - E5.6: piece 3, not built yet
 - E10.1: Raycast does the filtering; checked by hand in Raycast
 - E10.2: Raycast does the filtering; checked by hand in Raycast
@@ -293,10 +312,10 @@ Checked against the invented Ivy, in the everyday suite.
 - E14.1: piece 3, not built yet
 - E14.2: piece 3, not built yet
 - E14.3: piece 3, not built yet
-- E15.1: only the live write test can show the day Ivy records
+- E15.1: piece 3, not built yet
 - E15.2: piece 3, not built yet
 - E15.3: piece 3, not built yet
-- E15.4: depends on what the live write test finds
+- E15.4: piece 3, not built yet
 - E15.5: only the live write test can show what Ivy answers
 - E15.6: only the live write test can show what Ivy answers
 - E16.1: piece 3, not built yet
@@ -331,11 +350,9 @@ Checked against the invented Ivy, in the everyday suite.
 
 ## Questions
 
-- R15: does Ivy accept a past day, which is always done, and does it accept `--on` for a task on today while today is going? Only a write can tell. [offer every day up to today and show Ivy's own message when it refuses; E15.4 if it accepts only today]
-- R15: what does "recorded as completed on" a day mean, now that E15.1 is contradicted? Measured 2026-12-29, Ivy 2.1.1, today planning: `task complete --on=today` on a one-off task planned for 2027-01-03 is accepted, and `task show` then has it completed and still on 2027-01-03. Not known yet: whether Ivy keeps the day it was done on somewhere else, for example in the journal (E22.18 looks there), and whether a date of a repeat does the same (E18.4). It depends on this what rules R14 (a later task "as completed today") and R15 ("records the task as completed on it") say, and examples E14.2, E15.1, E15.4, E15.5, E15.6, E17.12 (its message names a day) and E18.4. [open, the wording is Mark's to decide after the next run; until then those lines stay as they are, and the live test accepts the days of E22.17 and writes down which one it was]
-- R17: what does Ivy's reply to `task complete` and `task move` carry? Measured 2026-12-29 for `task complete --on=today` on a one-off task: `changed[]` with `id`, `state`, `supertask` and `title`, and `sync`. Not yet for the others, because it takes a write. [the message uses the title the list already has; the reply only decides whether it worked]
-- R18: does moving or completing one date of a repeating task leave the other dates alone? Only a write can tell. [yes, all actions stay; a kind of change that fails its own test is left off, see R18]
-- R3: (proposed) does a date that was moved to another day keep its repeat rule and time? If so, it has the same title, interest, rule and time as its series, and the Agenda hides it behind the series' earliest date. Only a write can tell. [E18.5 and E18.6 write it down; whether R3 changes is decided on the result]
+- R15: (D49, Mark is being asked) is Complete on… offered for a task on today once the day has begun? [yes, as for any other row, and Ivy's own message shows, E15.3]
+- R22: (D50, Mark is being asked) are the lines marked as proposed confirmed, here and under R3, R15, R17 and R18? [yes, built as written; `scripts/agenda-examples.sh` stays red until the marks are gone]
+- R3: (new, for Mark) do two separate tasks with one name that share every day have one row each, or two rows on each of those days? [one row each, E3.13]
 
 ## New Stories
 

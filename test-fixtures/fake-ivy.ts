@@ -7,9 +7,9 @@
  *
  * It copies Ivy 2.1.1 as measured on 2026-12-29. `src/agenda-real.test.ts` holds both to the same shapes.
  *
- * What it answers to a change (`task add`, `complete`, `move`, `delete`) follows Ivy's help and is NOT measured: what
- * the replies carry and what a moved date keeps is what `src/agenda.live.test.ts` is there to find out. One thing is
- * measured (its first run, 2026-12-29): `task complete --on=today` leaves a one-off task of a later day on that day.
+ * `task complete`, `task move` and `journal list` answer as measured by `src/agenda.live.test.ts` the same day, on
+ * `[TEST]` tasks. Not measured, taken from Ivy's help: what `task add` and `task delete` reply, a `sync` other than
+ * "app", and the refusal `day-later`. A guess beside what is measured is marked where it stands.
  */
 
 export interface FakeTask {
@@ -29,8 +29,8 @@ export interface FakeTask {
   repeatAfter?: string;
   /** A date of a repeat Ivy only calculates: `day show` lists it, the index and the search do not know it. */
   calculated?: boolean;
-  /** The day the journal has it on once it is completed. That this is the day of `--on` is a guess, not measured. */
-  doneOn?: string;
+  /** The moment the journal has it at once it is completed. `task show` does not tell it (measured). */
+  doneAt?: string;
   /** A day that is done and still lists this task, although it went back to Ideas from there. */
   stillListedOn?: string;
 }
@@ -290,39 +290,45 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
       flags: ["--on"],
       changes: true,
       answer: ([id], option) => {
+        // Measured: the task stays on its planned day, with and without `--on`, also a date of a repeat. The journal
+        // has it on the day `--on` names, at 12:00, or without `--on` on today, at the time it was done.
         const task = known(id);
         const on = option("--on");
         if (on !== undefined) {
           if (dayNamed(on) > today()) {
             throw new IvyError(6, "day-later", "That day is still to come.");
           }
+          // Measured for `--on=today` and `--on=yesterday`; the words are made up.
           if (task.day === today() && dayState() === "going") {
             throw new IvyError(6, "day-going", "Its day is going.");
           }
-          // Measured: the task stays on its planned day, whatever day `--on` names.
         }
-        const doneOn = dayNamed(on ?? "today");
-        Object.assign(task, { state: "completed", calculated: false, doneOn });
-        return { completed: [item(task, true)] };
+        const doneAt = on
+          ? `${dayNamed(on)}T12:00:00+01:00`
+          : `${today()}T15:10:00+01:00`;
+        Object.assign(task, { state: "completed", calculated: false, doneAt });
+        // Measured: the reply does not say which day the task is on.
+        return { changed: [item(task, false)] };
       },
     },
-    // The fields are measured (2026-12-29): an item in the journal has no day of its own.
+    // The fields are measured: an item in the journal has no day of its own.
     "journal list": {
       flags: ["--from", "--to"],
       answer: (_, option) => {
         const to = dayNamed(option("--to") ?? "today");
         const from = dayNamed(option("--from") ?? to);
-        const done = tasks.filter(
-          ({ doneOn }) => doneOn && doneOn >= from && doneOn <= to,
-        );
-        const days = [...new Set(done.map((task) => task.doneOn))].sort();
+        const done = tasks.flatMap((task) => {
+          const day = task.doneAt?.slice(0, 10);
+          return day && day >= from && day <= to ? [{ day, task }] : [];
+        });
+        const days = [...new Set(done.map((each) => each.day))].sort();
         return {
           days: days.reverse().map((day) => ({
             day,
             entries: done
-              .filter((task) => task.doneOn === day)
-              .map((task) => ({
-                at: `${day}T10:00:00+01:00`,
+              .filter((each) => each.day === day)
+              .map(({ task }) => ({
+                at: task.doneAt,
                 kind: "task",
                 item: item(task, false),
               })),
@@ -337,12 +343,14 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
         const task = known(id);
         const to = option("--to");
         if (to === undefined) throw usage("Error: Missing option '--to'");
-        // "A time needs the task on a day", says the help of `task edit`.
+        // Measured: a moved date keeps id, rule and time. In Ideas it loses its time, and planning it again does not
+        // bring it back.
         if (to === "ideas")
           Object.assign(task, { day: undefined, time: undefined });
         else task.day = dayNamed(to);
         task.calculated = false;
-        return { moved: [item(task, true)] };
+        // Measured: these two names, and that no field of the task is among them. What they hold is a guess.
+        return { moved: [id], to: task.day ?? "ideas" };
       },
     },
     "task delete": {
