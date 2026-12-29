@@ -32,10 +32,13 @@ Background, gotchas and history: the Obsidian vault page `tools/ivy.md`.
 ```sh
 npm test          # the everyday suite. Excludes the write suite by config.
 npm run test:live # writes to the real Ivy and deletes what it makes. Before shipping only.
-npm run typecheck # tsc --noEmit, including the type-tests fixtures
+npm run typecheck # tsc --noEmit over src/. The type-tests fixtures are compiled by npm test.
 npx ray lint      # ESLint + Prettier, via the Raycast CLI
 npx ray build     # compiles the extension
 ```
+
+End-to-end examples: run `bash scripts/agenda-examples.sh` with the tests (/example-data). Local only: it calls
+~/.claude/skills/example-data/scripts/scenarios.py; a CI worker needs a vendored copy.
 
 Vitest, configured in `vitest.config.mts` (everyday) and `vitest.live.config.mts` (write suite).
 Three things about this suite are not guessable:

@@ -1,0 +1,283 @@
+/**
+ * An invented Ivy for the Agenda's tests: a function to pass in as `IvyDeps.exec`. It gets the finished argument list
+ * and answers with Ivy's JSON from an invented dataset, the way `promisify(execFile)` would. Not a program, because
+ * one reading makes 47 calls.
+ *
+ * Every task, interest and date in a dataset is made up. This repository is public.
+ *
+ * It copies Ivy 2.1.1 as measured on 2026-12-29. `src/agenda-real.test.ts` holds both to the same shapes.
+ */
+
+export interface FakeTask {
+  title: string;
+  /** Made up when left out. */
+  id?: string;
+  /** "incomplete" when left out. */
+  state?: string;
+  /** Left out for an idea. */
+  day?: string;
+  /** The title of one of the dataset's interests. */
+  interest?: string;
+  supertask?: boolean;
+  notes?: string;
+  time?: string;
+  repeat?: string;
+  repeatAfter?: string;
+  /** A date of a repeat Ivy only calculates: `day show` lists it, the index and the search do not know it. */
+  calculated?: boolean;
+}
+
+export interface FakeDataset {
+  today?: string;
+  dayState?: string;
+  access?: "on" | "off";
+  interests?: string[];
+  tasks?: FakeTask[];
+  /** Ivy's remarks, carried by every reply. */
+  notes?: { code: string; message: string }[];
+}
+
+/** What to do differently for one command. */
+export interface FakeBehaviour {
+  /** Answer only when this resolves. */
+  hold?: Promise<void>;
+  /** End as Node reports a child it killed at the time limit. */
+  timeOut?: boolean;
+  /** Change the reply's `data` before it is sent. */
+  edit?: (data: FakeData) => void;
+  /** Runs right after the answer was taken from the dataset: a change made in Ivy during the reading. */
+  after?: () => void;
+}
+
+// The tests spoil replies at any depth, which is the point of `edit`.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type FakeData = Record<string, any>;
+
+export interface FakeIvy {
+  exec: (
+    binary: string,
+    args: string[],
+  ) => Promise<{ stdout: string; stderr: string }>;
+  /** Every command so far, in the order they started, e.g. "day show 2026-12-29". */
+  calls: string[];
+  /** How many calls have ended. */
+  ended: () => number;
+  /** The most calls that ever ran at the same time. */
+  mostAtOnce: () => number;
+  /** From now on; an empty behaviour makes the command normal again. */
+  on: (command: string, behaviour: FakeBehaviour) => void;
+}
+
+class IvyError extends Error {
+  constructor(
+    readonly exit: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const usage = (message: string) => new IvyError(2, "usage", message);
+
+const madeUpId = (kind: string, number: number) =>
+  `${kind}0000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
+
+/** Ivy finds titles that have a word beginning with the query, and `o` finds `Ö` too (measured). */
+function hasWordBeginning(title: string, query: string): boolean {
+  const plain = (text: string) =>
+    text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  return plain(title)
+    .split(/[^\p{L}\p{N}]+/u)
+    .some((word) => word.startsWith(plain(query)));
+}
+
+export function fakeIvy(dataset: FakeDataset): FakeIvy {
+  const { today = "2026-12-29", dayState = "planning" } = dataset;
+  const tasks = dataset.tasks ?? [];
+  const interests = (dataset.interests ?? []).map((title, index) => ({
+    id: madeUpId("a", index + 1),
+    title,
+  }));
+
+  const ids = new Set(interests.map((interest) => interest.id));
+  tasks.forEach((task, index) => {
+    task.id ??= madeUpId("b", index + 1);
+    if (ids.has(task.id))
+      throw new Error(`fake Ivy: id used twice: ${task.id}`);
+    ids.add(task.id);
+    if (task.interest && !dataset.interests?.includes(task.interest)) {
+      throw new Error(`fake Ivy: no such interest: ${task.interest}`);
+    }
+  });
+
+  /** An item as Ivy prints it: what a task does not have is left out, never null. */
+  const item = (task: FakeTask, withDay: boolean) => ({
+    id: task.id,
+    title: task.title,
+    state: task.state ?? "incomplete",
+    supertask: task.supertask ?? false,
+    day: withDay ? task.day : undefined,
+    interest: interests.find((interest) => interest.title === task.interest),
+    notes: task.notes,
+    time: task.time,
+    repeat: task.repeat,
+    repeatAfter: task.repeatAfter,
+  });
+  const stored = () => tasks.filter((task) => !task.calculated);
+  const isOpen = (task: FakeTask) =>
+    (task.state ?? "incomplete") === "incomplete";
+
+  const commands: Record<
+    string,
+    { flags: string[]; answer: (positional: string[]) => FakeData }
+  > = {
+    status: {
+      flags: [],
+      answer: () => {
+        const always = { appRunning: false, schema: 1, version: "Ivy 2.1.1" };
+        if (dataset.access === "off") return { access: "off", ...always };
+        return { access: "on", dayStart: "04:00", dayState, today, ...always };
+      },
+    },
+    changes: {
+      flags: [],
+      answer: () => ({
+        days: [],
+        deleted: [],
+        interests: [],
+        sessions: [],
+        tasks: [],
+        token: "token-1",
+      }),
+    },
+    "interest list": {
+      flags: ["--with-tasks"],
+      answer: () => ({
+        interests: interests.map((interest) => {
+          const open = stored().filter(
+            (task) => task.interest === interest.title && isOpen(task),
+          );
+          return {
+            ...interest,
+            tasks: open.filter((task) => task.day).map((t) => item(t, true)),
+            ideas: open.filter((task) => !task.day).map((t) => item(t, true)),
+          };
+        }),
+      }),
+    },
+    "task search": {
+      flags: [],
+      answer: ([query]) => {
+        if (!query) throw usage("Error: Missing expected argument '<query>'");
+        return {
+          results: stored()
+            .filter((task) => hasWordBeginning(task.title, query))
+            .map((task) => item(task, true)),
+        };
+      },
+    },
+    "day show": {
+      flags: [],
+      answer: ([asked]) => {
+        const day = asked === "today" ? today : asked;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day ?? "")) {
+          throw new IvyError(2, "invalid-day", "That isn't a day.");
+        }
+        return {
+          day,
+          isToday: day === today,
+          state: day === today ? dayState : "planning",
+          items: tasks
+            .filter((task) => task.day === day)
+            .map((task) => item(task, false)),
+        };
+      },
+    },
+  };
+
+  function answer(args: string[]): FakeData {
+    const end = args.indexOf("--");
+    const named = end === -1 ? args : args.slice(0, end);
+    const positional = end === -1 ? [] : args.slice(end + 1);
+    const flags = named.filter((arg) => arg.startsWith("--"));
+    const name = named.filter((arg) => !arg.startsWith("--")).join(" ");
+    const command = commands[name];
+    if (!command) throw new IvyError(2, "unknown-command", "Unknown command.");
+    if (!flags.includes("--json")) throw usage("The fake only prints JSON.");
+    for (const flag of flags) {
+      if (flag !== "--json" && !command.flags.includes(flag)) {
+        throw usage(`Error: Unknown option '${flag}'`);
+      }
+    }
+    if (dataset.access === "off" && name !== "status") {
+      throw new IvyError(3, "access-off", "Command-Line Access is off.");
+    }
+    return command.answer(positional);
+  }
+
+  const calls: string[] = [];
+  const behaviours = new Map<string, FakeBehaviour>();
+  let running = 0;
+  let most = 0;
+  let ended = 0;
+
+  /** The shape `promisify(execFile)` rejects with. */
+  const childFailure = (left: {
+    stdout: string;
+    code: number | null;
+    signal: string | null;
+  }) =>
+    Object.assign(new Error("Command failed: Ivy"), { stderr: "", ...left });
+
+  async function exec(_binary: string, args: string[]) {
+    const command = args
+      .filter((arg) => arg !== "--json" && arg !== "--")
+      .join(" ");
+    const behaviour = behaviours.get(command) ?? {};
+    calls.push(command);
+    running += 1;
+    most = Math.max(most, running);
+    try {
+      let reply: { stdout: string; exit: number };
+      const notes = dataset.notes ?? [];
+      try {
+        // Through JSON, so what is undefined is left out and nothing is shared with the dataset.
+        const data: FakeData = JSON.parse(JSON.stringify(answer(args)));
+        behaviour.edit?.(data);
+        reply = { stdout: JSON.stringify({ data, notes, ok: true }), exit: 0 };
+      } catch (failure) {
+        if (!(failure instanceof IvyError)) throw failure;
+        const { code, message, exit } = failure;
+        const error = { code, message };
+        reply = { stdout: JSON.stringify({ error, notes, ok: false }), exit };
+      }
+      behaviour.after?.();
+      // A real child never answers in the same tick, so calls overlap here as they do in life.
+      await new Promise((resolve) => setImmediate(resolve));
+      await behaviour.hold;
+      if (behaviour.timeOut) {
+        throw childFailure({ stdout: "", code: null, signal: "SIGTERM" });
+      }
+      if (reply.exit !== 0) {
+        throw childFailure({
+          stdout: reply.stdout,
+          code: reply.exit,
+          signal: null,
+        });
+      }
+      return { stdout: reply.stdout, stderr: "" };
+    } finally {
+      running -= 1;
+      ended += 1;
+    }
+  }
+
+  return {
+    exec,
+    calls,
+    ended: () => ended,
+    mostAtOnce: () => most,
+    on: (command, behaviour) => behaviours.set(command, behaviour),
+  };
+}
