@@ -31,6 +31,9 @@ After a change a one-line message says what happened, or that Ivy did not confir
 again. If Ivy cannot be read then, you see the reason instead of the list. There is no undo. On a repeating
 task an action changes the one date you picked and no other.
 
+Ivy has a rule of its own: unfinished tasks of days that have ended go back to Ideas as soon as Ivy opens or anything is
+changed in it. So an action in the Agenda, or an idea added with Quick Add, can set that off for other tasks too.
+
 Some rows have fewer actions. From the day after tomorrow on, a date of a repeating task that Ivy has only
 calculated has just Open in Ivy, and Ivy may then open without showing it. Tomorrow's tasks have no Move to
 Tomorrow. Once you have begun your day in Ivy, today's tasks have no Complete on…, because Ivy refuses it

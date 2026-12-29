@@ -36,7 +36,8 @@ does not bring back a task that was wrongly completed or moved, so its PR gets g
 - Run `npm install` first; a new workspace has no `node_modules`.
 - **Never change anything in the real Ivy.** No `npm run test:live`, no `npm run test:live-agenda`, no `IVY_LIVE=1`, no
   `IVY_LIVE_AGENDA=1`, and don't open Ivy: opening it, like
-  any write, moves unfinished tasks of ended days back to Ideas. The live write test is done and does not run again.
+  any write, moves unfinished tasks of ended days back to Ideas. The live write test is done and does not run again. Before
+  anyone runs it all the same, see "Done: the live write test" below: its stop needs a second check first.
 - Call Ivy by its real path, never through a symlink (`CLAUDE.md` says why). Reading is fine: `npm test` does it.
 - The repository is public. See "Privacy boundary".
 - A new test needs its example in the map first. Never quote another map's example ID in a test name.
@@ -178,7 +179,13 @@ alone would not notice Ivy renaming one. If the index has no task at all it fail
 `src/agenda.live.test.ts` with its steps in `test-fixtures/agenda-live-steps.ts`, and its own command
 `npm run test:live-agenda`. It is not run again: the four `[TEST] Repeat` tasks Mark made for it are used up. When one of them
 is missing the test stops and changes nothing. It does not make them itself, because cleaning up a series takes `--following`,
-which deletes many dates at once. The map has the answers, measured, and so does the invented Ivy:
+which deletes many dates at once.
+
+**Before anyone runs it again,** the stop has to be checked again after the lookup (D67 A). `change()` looks at the stop, then
+asks Ivy for the task, then changes it. When the run is stopped during that lookup, the change is still sent. The title check
+holds, so it can only reach a `[TEST]` task.
+
+The map has the answers, measured, and so does the invented Ivy:
 
 | Question | Answer |
 |---|---|
@@ -190,10 +197,12 @@ which deletes many dates at once. The map has the answers, measured, and so does
 | What a moved date keeps (E18.5) | Its id, repeat rule and time. |
 | What a date sent to Ideas keeps (E18.6) | Its id and repeat rule. Its time is gone, also after planning it again. |
 
-**Not measured,** so look at both in the hand check:
+**Tried by hand** by Mark on 2026-12-29: plain Complete (Command+Return) on a *later* date of a repeating task, and Complete
+on…. Both did what Mark expected. The live write test had measured the plain `task complete` only on today's date of such a task
+(E18.1) and on a later task that does not repeat (E17.13).
 
-- The plain `task complete` on a *later* date of a repeating task. It was measured on today's date of one (E18.1) and on a later
-  task that does not repeat (E17.13), and with `--on=today` on a later date (E18.4).
+**Not measured:**
+
 - `--on` for a task of a later day once today is going (E12.6). It was measured while today was planning. Ivy's help allows it
   for "a task on a day still planning", and later days are.
 
@@ -420,6 +429,12 @@ Both were found by the Codex review and are in files this plan changes anyway.
   shows as tomorrow, which is Ivy's today by then. The message names that day (E16.6).
 - A date picker is open for a task that is changed in Ivy meanwhile: `Changed in Ivy meanwhile` holds only once the list has
   been read again. A day picked in the few seconds before that wins over the change in Ivy (E20.16).
+- The same holds for the other actions that change a task, not only for the date picker: pressed before the list has been read
+  again, the later choice wins over the change in Ivy. A reading that is running at that moment is dropped, also when it would
+  have shown the change, and a new one starts after the action. No example in the map names this (D54 A after piece 3 was
+  built, D67 A).
+- Ivy itself sends unfinished tasks of ended days back to Ideas once it opens or anything is changed in it. So any action, Open
+  in Ivy among them when Ivy is closed, can set that off for other tasks. It is Ivy's own rule, and the README says so (D67 A).
 - A second key press while an action runs is ignored, and only the loading bar says why.
 - If Raycast is closed while a write runs, the write probably still lands and no message appears.
 - Neither Raycast's documentation nor its types list the shortcuts it reserves. The five shortcuts are checked by hand.
@@ -457,6 +472,8 @@ After piece 3 was built. Its numbers were used before too, so "after piece 3 was
   E16.2, and became E16.6.
 - **D56 A** (Mark, 2026-12-29): the rule for moved dates stays as built, although it can miss some. The README says so in one
   general sentence, and R3, E18.6 and "Known limits" name the cases.
+- **D67 A** (Mark, 2026-12-29): the five findings of the second look on the pull request are accepted, and no code changes. The
+  README says what Ivy does with unfinished tasks of ended days. "Known limits" and "Done: the live write test" name the rest.
 
 ## Decision ledger
 

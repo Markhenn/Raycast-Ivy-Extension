@@ -26,6 +26,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   then open without showing it.
 - If Ivy does not answer a change and cannot be read afterwards either, you see why it cannot be read, but not that the change
   was not confirmed.
+- An action can also set off Ivy's own rule that unfinished tasks of ended days go back to Ideas. Ivy does that whenever it
+  opens or anything is changed in it, so Quick Add can set it off as well.
 
 ## [0.1.1.0] - 2026-12-29
 
