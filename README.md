@@ -27,10 +27,12 @@ Six actions work on the selected task:
 | Move to Tomorrow | Command+T | Plans it for tomorrow |
 | Move to Ideas | Command+I | Takes its day away. It loses its time too |
 
-Afterwards a one-line message says what happened, and the list is read again. There is no undo. Some rows
-have fewer actions: a repeating task's later date that Ivy has only calculated so far can just be opened,
-and once you have begun your day in Ivy, its tasks have no Complete on… any more, because Ivy refuses it. On a
+After a change a one-line message says what happened, and the list is read again. There is no undo. On a
 repeating task an action changes the one date you picked and no other.
+
+Some rows have fewer actions. A later date of a repeating task that Ivy has only calculated can be opened
+and nothing else. Once you have begun your day in Ivy, today's tasks have no Complete on…, because Ivy
+refuses it for them.
 
 Ivy has no command that lists everything, so the Agenda puts its list together from many small
 questions, and two kinds of task can be missing or out of place. In both cases Ivy itself has them

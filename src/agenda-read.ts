@@ -313,8 +313,8 @@ export async function readAgenda(
 /**
  * Whether `reading` is still what Ivy has (R20). Yes means: the same day in the same state, the same token, and Ivy
  * running or not as before. `status` has to be asked, because the token can stay the same when the day turns (E20.9)
- * and perhaps when it is begun (E20.15). What went wrong is
- * not told: the reading that follows shows it, if it still is (E20.4). For `signal` see `readAgenda`.
+ * and perhaps when it is begun (E20.15). What went wrong is not told: the reading that follows shows it, if it still is
+ * (E20.4). For `signal` see `readAgenda`.
  */
 export async function checkAgenda(
   run: AgendaRun,
