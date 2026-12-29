@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fakeIvy } from "../test-fixtures/fake-ivy";
-import { type AgendaRun, readAgenda } from "./agenda-read";
+import { type AgendaRun, checkAgenda, readAgenda } from "./agenda-read";
 import type { IvyCall } from "./lib/ivy";
 import { run } from "./lib/ivy";
 
@@ -131,7 +131,7 @@ async function expectOtherReplies(ivy: AgendaRun) {
   if (day["items[]"]) expectItems(day, "items[]");
 
   const status = await shapeFrom(ivy, { sub: ["status"] });
-  expect(status).toMatchObject({ today: "day" });
+  expect(status).toMatchObject({ today: "day", appRunning: "boolean" });
 
   const changes = await shapeFrom(ivy, { sub: ["changes"] });
   expect(changes).toMatchObject({ token: "string" });
@@ -142,6 +142,21 @@ async function expectOtherReplies(ivy: AgendaRun) {
   });
   expect(search).toMatchObject({ results: "list" });
   if (search["results[]"]) expectItems(search, "results[]");
+}
+
+/**
+ * Whether Ivy answers its own token with the same one. Asked up to three times, because Mark or iCloud may change
+ * something between the two calls, or Ivy's day may turn, and then the answer is rightly another one.
+ */
+async function sameTokenAgain(ivy: AgendaRun): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const reading = await readAgenda(ivy);
+    if (reading.kind !== "ok") {
+      throw new Error(`the reading was ${reading.kind}`);
+    }
+    if ((await checkAgenda(ivy, reading)) === "same") return true;
+  }
+  return false;
 }
 
 describe("R6: the real replies", () => {
@@ -171,7 +186,7 @@ describe("R6: the real replies", () => {
     await expectIndex(inventedRun);
   });
 
-  it("E6.2: day show today -> day, state, items[]; status -> today; task search e -> results[]", async () => {
+  it("E6.2: day show today -> day, state, items[]; status -> today, appRunning; task search e -> results[]", async () => {
     await expectOtherReplies(run);
   });
 
@@ -179,7 +194,32 @@ describe("R6: the real replies", () => {
     await expectOtherReplies(inventedRun);
   });
 
-  it("E6.2: all 47 real replies -> readAgenda accepts them", async () => {
+  it("E6.3: changes --since=<token> on the real Ivy with the token it has just given -> the same token while nothing changes", async () => {
+    expect(await sameTokenAgain(run)).toBe(true);
+  });
+
+  it("E6.3: the invented Ivy's changes --since -> the same", async () => {
+    expect(await sameTokenAgain(inventedRun)).toBe(true);
+  });
+
+  it.each([
+    ["the real Ivy", run as AgendaRun],
+    ["the invented Ivy", inventedRun],
+  ])(
+    "E6.3: %s is asked with a token it never gave -> refused",
+    async (_, ivy) => {
+      const answer = await ivy({
+        sub: ["changes"],
+        options: { since: "token-999" },
+        class: "read",
+      });
+
+      // Only the kind and the code: a failing assertion must not print a reply.
+      expect(answer.kind === "error" && answer.code).toBe("invalid-token");
+    },
+  );
+
+  it("E6.2: all 102 real replies -> readAgenda accepts them", async () => {
     const reading = await readAgenda(run);
 
     expect(reading.kind).toBe("ok");

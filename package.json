@@ -42,6 +42,13 @@
           "placeholder": "Inbox"
         }
       ]
+    },
+    {
+      "name": "agenda",
+      "title": "Agenda",
+      "subtitle": "Ivy",
+      "description": "Everything planned in Ivy in one list, in date order. Repeating tasks more than two months away can be missing or show a later date than their next one. A task that far away with no interest can be missing when no word in its title starts with a Latin letter or a digit.",
+      "mode": "view"
     }
   ],
   "dependencies": {
@@ -64,5 +71,5 @@
     "typecheck": "tsc --noEmit",
     "test:live": "IVY_LIVE=1 vitest run --config vitest.live.config.mts"
   },
-  "version": "0.1.0"
+  "version": "0.1.1"
 }
