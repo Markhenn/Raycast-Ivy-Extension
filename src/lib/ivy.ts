@@ -39,7 +39,7 @@ export interface IvyOptions {
   since?: string;
   /** The day a task was done, for `task complete`. */
   on?: string;
-  /** Where `task move` puts a task: a day, "tomorrow" or "ideas". */
+  /** Where `task move` puts a task: a day or "ideas". */
   to?: string;
 }
 

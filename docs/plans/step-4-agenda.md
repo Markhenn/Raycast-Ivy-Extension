@@ -2,7 +2,7 @@
 
 A Raycast command, "Agenda": everything planned in Ivy in one list, in date order, with six actions.
 
-**The spec is `docs/specs/agenda.examples.md`** (22 rules, 165 examples). This plan says how to build it and does not
+**The spec is `docs/specs/agenda.examples.md`** (22 rules, 167 examples). This plan says how to build it and does not
 repeat it. Rule and example IDs below are from that map unless they say "adapter". Where the design
 (`docs/designs/raycast-ivy-extension.md`) disagrees, the map wins. A scope change goes into the map before this plan is
 approved.
@@ -228,7 +228,7 @@ Then, in this order:
    | Complete | Command+Return | all but look-only | `task complete <id>`, never with `--on` | `Completed: <title>` |
    | Complete on… | Command+Shift+Return | all but look-only, and not on today's once today is going | `task complete --on=<day> <id>` | `Completed on Mon 28 Dec: <title>`, the day picked |
    | Move to a Day | Command+S | all but look-only | `task move --to=<day> <id>` | `Moved to Fri 14 May 2027: <title>` |
-   | Move to Tomorrow | Command+T | all but look-only and tomorrow's | `task move --to=tomorrow <id>` | `Moved to Wed 30 Dec: <title>` |
+   | Move to Tomorrow | Command+T | all but look-only and tomorrow's | `task move --to=<the day shown as tomorrow> <id>`, never the word `tomorrow` (E16.6) | `Moved to Wed 30 Dec: <title>` |
    | Move to Ideas | Command+I | all but look-only | `task move --to=ideas <id>` | `Moved to Ideas: <title>` |
 
    **Begin Day** (E12.4 to E12.6, E20.15; D49 A after the live test). No extra call is needed:
@@ -260,7 +260,8 @@ Details that are easy to get wrong:
   shows what Ivy has now" would be false. If reading fails, the failure screen appears instead. The adapter's text says
   "before adding again", which fits Quick Add.
 - An action looks its task up in the current reading, by id and day. If it is no longer there, nothing is changed and a
-  message says so (E20.6). This matters for the date picker, which can be open while the list refreshes behind it.
+  message says so (E20.6). This matters for the date picker, which can be open while the list refreshes behind it. A day
+  picked before the list has been read again wins over a change in Ivy (E20.16).
   Refusing every action from an earlier reading would be wrong: the list refreshes by itself, and a picked date would
   often be ignored for no reason.
 - There is no extra call to look at the task just before a change (D58 A). The check every 3 seconds is what keeps the
@@ -279,7 +280,7 @@ Details that are easy to get wrong:
   files do not exist yet, so its tests call `readAgenda` directly.
 - **The invented Ivy** is `test-fixtures/fake-ivy.ts`, a function passed in as `IvyDeps.exec`. It gets the finished
   argument list, answers with Ivy's JSON from an invented dataset and remembers changes in memory. It is not a program:
-  one reading makes 102 calls, and 165 examples would start thousands of processes. That the adapter starts a real
+  one reading makes 102 calls, and 167 examples would start thousands of processes. That the adapter starts a real
   process is already tested in `src/lib/ivy.test.ts`.
 - **Unit tests** only where the end-to-end run cannot show it or would need a dataset per line: the repeat words (R9), the
   picker's date under two time zones (E16.4), at most 8 calls at a time (E2.8).
@@ -373,6 +374,7 @@ E15.6, E17.13 and R18 are named by the live test.
   because the check reads it. The lines Mark confirmed have lost their `(proposed)`.
 - **Done** (D51 A and D52 A after the live test): E3.13 and E3.17 are confirmed as written, and R3 names both decisions. No line
   is `(proposed)` any more.
+- **Done** (D54 A and D55 A after piece 3 was built): R16, E16.2 and E20.6 reworded; new E16.6 and E20.16.
 
 ## Existing defects fixed on the way
 
@@ -401,8 +403,10 @@ Both were found by the Codex review and are in files this plan changes anyway.
 - An open list can be up to about 5 seconds behind Ivy while Ivy answers as quickly as usual, about 6 when the change
   falls into a running reading, and up to a minute longer after several failures in a row. An action in that moment
   still goes to the task whose title was picked.
-- In the few seconds between the turn of Ivy's day and the next reading, Command+T already moves to Ivy's real tomorrow,
-  but the message names the old one.
+- In the few seconds between the turn of Ivy's day and the next reading, Command+T moves the task to the day the list still
+  shows as tomorrow, which is Ivy's today by then. The message names that day (E16.6).
+- A date picker is open for a task that is changed in Ivy meanwhile: `Changed in Ivy meanwhile` holds only once the list has
+  been read again. A day picked in the few seconds before that wins over the change in Ivy (E20.16).
 - A second key press while an action runs is ignored, and only the loading bar says why.
 - If Raycast is closed while a write runs, the write probably still lands and no message appears.
 - Neither Raycast's documentation nor its types list the shortcuts it reserves. The five shortcuts are checked by hand.
@@ -431,6 +435,13 @@ After the live test. Its numbers were used before, for other decisions, so the m
 - **D51 A** (Mark, 2026-12-29): two separate tasks with the same name that share every day have one row each. That is E3.13.
 - **D52 A** (Mark, 2026-12-29): the last day of a shorter month counts as fitting for a task on the 29th, 30th or 31st. That is
   E3.17.
+
+After piece 3 was built. Its numbers were used before too, so "after piece 3 was built" stands beside them:
+
+- **D54 A** (Mark, 2026-12-29): a picker that is open while the task changes in Ivy stays as built. The map says since then what
+  that means: E20.6 holds once the list has been read again, and before that the day picked wins. That is E20.16.
+- **D55 A** (Mark, 2026-12-29): Move to Tomorrow sends the day the Agenda shows as tomorrow, not the word. That went into R16 and
+  E16.2, and became E16.6.
 
 ## Decision ledger
 

@@ -84,7 +84,10 @@ export type RowAction = {
   name: ActionName;
   title: string;
   /** Left out for the first two, whose keys come from their place. */
-  shortcut?: { modifiers: ("cmd" | "shift")[]; key: "enter" | "s" | "t" | "i" };
+  shortcut?: {
+    modifiers: ("cmd" | "shift")[];
+    key: "return" | "s" | "t" | "i";
+  };
 } & (
   | { kind: "open"; link: string }
   | { kind: "change"; change: Change }
@@ -247,7 +250,7 @@ function actionsOf(
       {
         name: "completeOn",
         title: "Complete on…",
-        shortcut: { modifiers: ["cmd", "shift"], key: "enter" },
+        shortcut: { modifiers: ["cmd", "shift"], key: "return" },
         kind: "pick",
         max: localMidnight(today),
         changeFor: (picked) =>
@@ -277,9 +280,10 @@ function actionsOf(
         title: "Move to Tomorrow",
         shortcut: { modifiers: ["cmd"], key: "t" },
         kind: "change",
+        // The day, not the word: Ivy's day may have turned since the list was read (E16.6).
         change: change(
           "move",
-          { to: "tomorrow" },
+          { to: tomorrow },
           `Moved to ${dayName(tomorrow, today)}`,
         ),
       },

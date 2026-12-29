@@ -105,16 +105,16 @@ const opened: AgendaControl[] = [];
 
 /**
  * Opens the Agenda, as Raycast does, and keeps every screen and every message it shows. `raycast` is what else it asked
- * of Raycast, in that order.
+ * of Raycast, in that order. `opening` is what comes of opening Ivy.
  */
-function openAgenda(ivy: FakeIvy, canOpen = true) {
+function openAgenda(ivy: FakeIvy, opening = async () => {}) {
   const messages: Message[] = [];
   const raycast: string[] = [];
   const control = agendaControl(connect(ivy), {
     showMessage: (message) => messages.push(message),
     open: async (link, app) => {
       raycast.push(`open ${link} with ${app}`);
-      if (!canOpen) throw new Error("made up: no such app");
+      await opening();
     },
     closeWindow: async () => {
       raycast.push("close the window");
@@ -127,6 +127,11 @@ function openAgenda(ivy: FakeIvy, canOpen = true) {
   control.start();
   return { control, screen, screens, messages, raycast };
 }
+
+/** For `openAgenda`: Ivy cannot be opened. */
+const noSuchApp = async () => {
+  throw new Error("made up: no such app");
+};
 
 /** Lets everything else run, without the clock: `setImmediate` is never faked here. */
 async function turns(count: number) {
@@ -894,6 +899,45 @@ describe("R3: one row per scheduled task", () => {
       ["Take the pills", "2027-01-07", true],
       ["Take the pills", "2027-01-07", false],
     ]);
+  });
+
+  it("E3.11: Complete on the one of the two rows that has it -> the moved date is completed, and the calculated one of that day is not; in whichever order Ivy lists them", async () => {
+    const pills = {
+      title: "Take the pills",
+      repeat: "FREQ=DAILY",
+      time: "08:00",
+    };
+    for (const movedFirst of [false, true]) {
+      const [calculated, moved] = [true, false].map((each) => ({
+        ...pills,
+        day: "2027-01-07",
+        calculated: each,
+      })) as FakeTask[];
+      const both = movedFirst ? [moved, calculated] : [calculated, moved];
+      const { control, screen, messages } = await firstScreen({
+        tasks: [
+          ...series(
+            pills,
+            everyDay("2026-12-29", 63, ["2026-12-30", "2027-01-07"]),
+          ),
+          ...both,
+        ],
+      });
+      const rows = sectionsIn(screen())[1].rows;
+      const complete = rows.flatMap((row) =>
+        row.actions.filter((action) => action.title === "Complete"),
+      );
+      expect(complete).toHaveLength(1);
+
+      control.press(complete[0]);
+      await until(() => !screen().loading);
+
+      expect(moved.state).toBe("completed");
+      expect(calculated.state).toBeUndefined();
+      expect(messages.map((message) => message.title)).toEqual([
+        "Completed: Take the pills",
+      ]);
+    }
   });
 
   it("E3.11: the date is moved to the first day of the series instead -> both entries of that day, and no third row", async () => {
@@ -2058,7 +2102,7 @@ describe("R12: the actions and their keys", () => {
     expect(actions.map(({ title, shortcut }) => [title, shortcut])).toEqual([
       ["Open in Ivy", undefined],
       ["Complete", undefined],
-      ["Complete on…", { modifiers: ["cmd", "shift"], key: "enter" }],
+      ["Complete on…", { modifiers: ["cmd", "shift"], key: "return" }],
       ["Move to a Day", { modifiers: ["cmd"], key: "s" }],
       ["Move to Tomorrow", { modifiers: ["cmd"], key: "t" }],
       ["Move to Ideas", { modifiers: ["cmd"], key: "i" }],
@@ -2161,7 +2205,7 @@ describe("R13: Open in Ivy", () => {
 
   it("E13.5: Ivy cannot be opened -> Ivy could not be opened.; the window and the list stay, and the next action works", async () => {
     const ivy = fakeIvy({ tasks: [plumber] });
-    const { control, screen, raycast, messages } = openAgenda(ivy, false);
+    const { control, screen, raycast, messages } = openAgenda(ivy, noSuchApp);
     await until(() => !screen().loading);
 
     control.press(actionOn(screen(), "Call the plumber", "Open in Ivy"));
@@ -2312,13 +2356,37 @@ describe("R16: moving", () => {
     expect(plumber.day).toBe("2027-05-14");
   });
 
-  it("E16.2: Move to Tomorrow -> task move with --to=tomorrow", async () => {
+  it("E16.2: Move to Tomorrow, today 2026-12-29 -> task move with --to=2026-12-30", async () => {
     const { press, ivy, passport } = await openTwo();
 
     await press("Renew the passport", "Move to Tomorrow");
 
-    expect(changesIn(ivy)).toEqual([`task move --to=tomorrow ${PASSPORT_ID}`]);
+    expect(changesIn(ivy)).toEqual([
+      `task move --to=2026-12-30 ${PASSPORT_ID}`,
+    ]);
     expect(passport.day).toBe("2026-12-30");
+  });
+
+  it("E16.6: Ivy's day turns to 30 Dec after the list was read, then Move to Tomorrow -> the task is on 2026-12-30, the day the message names", async () => {
+    const passport: FakeTask = {
+      title: "Renew the passport",
+      day: "2027-05-14",
+    };
+    const dataset: FakeDataset = { tasks: [passport] };
+    const { control, screen, messages, ivy } = await firstScreen(dataset);
+    dataset.today = "2026-12-30";
+
+    control.press(actionOn(screen(), "Renew the passport", "Move to Tomorrow"));
+    await until(() => !screen().loading);
+
+    expect(passport.day).toBe("2026-12-30");
+    expect(messages.map((message) => message.title)).toEqual([
+      "Moved to Wed 30 Dec: Renew the passport",
+    ]);
+    expect(changesIn(ivy)).toEqual([`task move --to=2026-12-30 ${PLUMBER_ID}`]);
+    expect(sectionsIn(screen()).map(({ heading }) => heading)).toEqual([
+      "Today · Wed 30 Dec",
+    ]);
   });
 
   it("E16.3: Move to Ideas -> task move with --to=ideas", async () => {
@@ -2510,6 +2578,68 @@ describe("R17: after an action", () => {
     expect(titlesIn(screen())).toEqual(["Renew the passport"]);
     expect(changesIn(ivy)).toHaveLength(1);
   });
+
+  it.each([
+    ["Move to a Day", "2027-05-15", "2027-05-15"],
+    ["Move to Tomorrow", "2026-12-30", "2026-12-30"],
+    ["Move to Ideas", "ideas", undefined],
+  ])(
+    "E17.6: Ivy never answers %s -> it gets the 15 seconds of a change, then Not confirmed, and the list is read again",
+    async (title, to, day) => {
+      holdClock();
+      const { control, screen, said, ivy, passport } = await openTwo();
+      await settle();
+      ivy.on(`task move --to=${to} ${PASSPORT_ID}`, holdBack());
+
+      control.press(
+        actionOn(screen(), "Renew the passport", title),
+        picked(2027, 5, 15),
+      );
+      // Beyond the 10 seconds a reading call has.
+      await pass(14_999);
+      expect(ivy.calls).toHaveLength(READING + 1);
+      expect(said()).toEqual([]);
+      await pass(1);
+
+      expect(said()).toEqual([
+        "Not confirmed. The list shows what Ivy has now.",
+      ]);
+      expect(ivy.calls).toHaveLength(READING + 1 + READING);
+      expect(screen().loading).toBe(false);
+      expect(passport.day).toBe(day);
+    },
+  );
+
+  it.each([
+    ["Complete", COMPLETE],
+    ["Move to Ideas", `task move --to=ideas ${PLUMBER_ID}`],
+  ])(
+    "E17.6: Ivy never answers %s and has not made the change -> the same message, and the row is still there",
+    async (title, command) => {
+      const { press, screen, messages, ivy, plumber } = await openTwo();
+      // Refused, so nothing changes, and the time runs out before the refusal arrives.
+      ivy.on(command, {
+        refuse: { code: "made-up", message: "Never seen." },
+        timeOut: true,
+      });
+
+      await press("Call the plumber", title);
+
+      expect(messages).toEqual([
+        {
+          kind: "failure",
+          title: "Not confirmed. The list shows what Ivy has now.",
+        },
+      ]);
+      expect(titlesIn(screen())).toEqual([
+        "Call the plumber",
+        "Renew the passport",
+      ]);
+      expect(plumber).toMatchObject({ day: "2026-12-29" });
+      expect(plumber.state).toBeUndefined();
+      expect(changesIn(ivy)).toEqual([command]);
+    },
+  );
 
   it("E17.6: Ivy never answers a change, and reading again fails too -> the failure screen, and no word about a list", async () => {
     const { press, screen, messages, ivy } = await openTwo();
@@ -2911,7 +3041,7 @@ describe("R20: an open list keeps up with Ivy", () => {
     return { ...agenda, pick };
   }
 
-  it("E20.6: the date picker is open for Call the plumber, which is moved in Ivy meanwhile, then a day is picked -> nothing is changed, and Changed in Ivy meanwhile: Call the plumber", async () => {
+  it("E20.6: the date picker is open for Call the plumber, which is moved in Ivy meanwhile, and a day is picked once the list has been read again -> nothing is changed, and Changed in Ivy meanwhile: Call the plumber", async () => {
     // Moved to another day, and to Ideas.
     for (const day of ["2026-12-31", undefined]) {
       const { screen, messages, ivy, plumber, pick } = await openPicker();
@@ -2932,6 +3062,21 @@ describe("R20: an open list keeps up with Ivy", () => {
       expect(plumber.day).toBe(day);
       expect(screen().loading).toBe(false);
     }
+  });
+
+  it("E20.16: the same, but the day is picked before the list has been read again -> the day picked wins over the change in Ivy", async () => {
+    const { messages, ivy, plumber, pick } = await openPicker();
+    plumber.day = "2026-12-31";
+    await pass(2999);
+    expect(ivy.calls).toHaveLength(READING);
+
+    pick();
+    await settle();
+
+    expect(plumber.day).toBe("2027-05-14");
+    expect(messages.map((message) => message.title)).toEqual([
+      "Moved to Fri 14 May 2027: Call the plumber",
+    ]);
   });
 
   it("E20.6: another task is changed in Ivy while the picker is open -> the day picked counts, for the task it was opened for", async () => {
@@ -3107,6 +3252,38 @@ describe("R20: an open list keeps up with Ivy", () => {
     expect(changesIn(ivy)).toEqual([]);
     expect(plumber.state).toBeUndefined();
   });
+
+  it.each([
+    ["opens", async () => {}],
+    ["cannot be opened", noSuchApp],
+  ])(
+    "E20.8: it is closed while Ivy is being opened, and Ivy %s -> no window is closed any more, and no message",
+    async (_, outcome) => {
+      const { hold, release } = holdBack();
+      const ivy = fakeIvy({
+        tasks: [{ title: "Call the plumber", day: "2026-12-29" }],
+      });
+      const { control, screen, raycast, messages } = openAgenda(
+        ivy,
+        async () => {
+          await hold;
+          await outcome();
+        },
+      );
+      await until(() => !screen().loading);
+      control.press(actionOn(screen(), "Call the plumber", "Open in Ivy"));
+      await settle();
+
+      control.stop();
+      release();
+      await settle();
+
+      expect(raycast).toEqual([
+        `open deeplink://action/${PLUMBER_ID} with Ivy`,
+      ]);
+      expect(messages).toEqual([]);
+    },
+  );
 
   it("E20.8: Try Again after closing -> no reading", async () => {
     holdClock();

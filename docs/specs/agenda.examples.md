@@ -21,7 +21,7 @@ Every task, interest and date below is invented. In every example Ivy's today is
 unless it says otherwise. Facts marked "measured" come from Ivy 2.1.1 (439), 2026-12-28 and 29.
 What Ivy does with a change was measured by the live write test on 2026-12-29, on `[TEST]` tasks.
 
-"After the live test" beside a decision tells it from an older one with the same number.
+"After the live test" or "after piece 3 was built" beside a decision tells it from an older one with the same number.
 
 Three words the rules share:
 
@@ -46,7 +46,7 @@ Three words the rules share:
 - R13 [test]: Open in Ivy opens the exact task through `deeplink://action/<id>`, handed to Ivy by name (D41). The link is unpublished; if an Ivy update breaks it, Return only opens Ivy.
 - R14 [test]: Complete marks the task as completed, without asking, with the plain `task complete` on every row (D46 B, D48 A after the live test). The task stays on its planned day, also when that day is still to come. Ivy's journal has it on today, at the time it was done (measured).
 - R15 [live]: Complete on… asks for the day the task was done, today at the latest, and completes it with `--on` that day (D48 A). The task stays on its planned day. Ivy's journal has it on the day picked, at 12:00 (measured). Once today has begun, Ivy refuses this for a task on today (measured for today and for yesterday as the day picked), so the rows of today do not offer it then (R12).
-- R16 [test]: Move to a Day opens Raycast's date picker, date only, today at the earliest. Move to Tomorrow and Move to Ideas ask nothing (D45 A). A date moved to another day keeps its id, repeat rule and time. Sent to Ideas it loses its time, and planning it again does not bring the time back (measured).
+- R16 [test]: Move to a Day opens Raycast's date picker, date only, today at the earliest. Move to Tomorrow and Move to Ideas ask nothing (D45 A). Move to Tomorrow sends the day the Agenda shows as tomorrow, not the word `tomorrow`, so the task always lands on the day the message names (D55 A after piece 3 was built). A date moved to another day keeps its id, repeat rule and time. Sent to Ideas it loses its time, and planning it again does not bring the time back (measured).
 - R17 [test]: After an action a one-line message says what happened, the list stays open and is read again, by a reading that starts after the action (D49 A).
 - R18 [live]: An action on one date of a repeating task leaves its other dates unchanged. The live write test showed that for every kind of change: today's date completed, a later one completed, one moved to another day, one moved to Ideas. So all actions stay on the rows of repeating tasks that are not look-only (D47 A, D57 A).
 - R19 [test]: The README and the command's description in `package.json` say which kinds of task the Agenda can miss; the list itself does not (D53 A). It says one thing only: that Ivy isn't running (R21).
@@ -199,10 +199,11 @@ Three words the rules share:
 ### R16: moving
 
 - E16.1: Command+S, pick 14 May 2027 -> `task move` with `--to=2027-05-14`.
-- E16.2: Command+T -> `task move` with `--to=tomorrow`.
+- E16.2: Command+T, today 2026-12-29 -> `task move` with `--to=2026-12-30`.
 - E16.3: Command+I -> `task move` with `--to=ideas`.
 - E16.4: the Mac is in Berlin and the picker returns midnight on 14 May -> `2027-05-14`, not the day before, which is what the same moment is called in UTC.
 - E16.5: the picker is left without a date -> no call is made.
+- E16.6: Ivy's day turns from 29 to 30 Dec after the list was read, then Command+T on `Renew the passport` before the list has noticed -> `task move` with `--to=2026-12-30`; the task is on 2026-12-30, and the message is `Moved to Wed 30 Dec: Renew the passport` (D55 A after piece 3 was built).
 
 ### R17: after an action
 
@@ -242,7 +243,7 @@ Three words the rules share:
 - E20.3: the list was left open, Raycast is closed and opened again a minute later and still shows the Agenda -> it is up to date at most 5 seconds later.
 - E20.4: the check itself fails, for example because Command-Line Access was turned off -> everything is read again, and that failure shows as in R11.
 - E20.5: a reading or an action is running -> no check until it is done.
-- E20.6: the date picker is open for `Call the plumber`, which is moved in Ivy meanwhile; then a day is picked -> nothing is changed, and the message is `Changed in Ivy meanwhile: Call the plumber`.
+- E20.6: the date picker is open for `Call the plumber`, which is moved in Ivy meanwhile; the list has been read again, then a day is picked -> nothing is changed, and the message is `Changed in Ivy meanwhile: Call the plumber`. Before that new reading the Agenda cannot know, see E20.16.
 - E20.7: Ivy changes while the list is still being read -> the next check finds it, because the token is from before the reading.
 - E20.8: the Agenda is closed, also in the middle of a check or a reading -> nothing happens any more: no new check, no new reading and no further call of a running one, Try Again starts nothing, and a reading that ends after closing changes nothing.
 - E20.9: the list is open and Ivy's day turns from 29 to 30 Dec; no task changes and the token stays the same -> at most 5 seconds later the list starts with `Today · Wed 30 Dec`. When the day turns between `status` and `changes` of one reading, the first check after that reading finds it.
@@ -252,6 +253,7 @@ Three words the rules share:
 - E20.13: only the check keeps failing, while the readings after it work -> the list stays, and the waits grow as in E20.11. A check that is answered brings the 3 seconds back.
 - E20.14: the check has kept failing for two minutes while the readings after it worked (E20.13); then one automatic reading fails -> the next try comes 3 seconds later, as in E20.10, because failed checks and failed readings are counted apart.
 - E20.15: the list is open, today is planning, and Begin Day is pressed in Ivy; no task changes and the token stays the same -> at most 5 seconds later `Call the plumber`, on today, has no Complete on… any more (E12.5).
+- E20.16: as in E20.6, `Call the plumber` is moved to 2026-12-31 in Ivy, but 14 May 2027 is picked before the list has been read again, which takes a few seconds -> the day picked wins over the change in Ivy: the task is on 2027-05-14, and the message is `Moved to Fri 14 May 2027: Call the plumber`. Known and accepted (D54 A after piece 3 was built).
 
 ### R21: Ivy isn't running
 

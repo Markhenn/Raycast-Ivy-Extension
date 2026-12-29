@@ -203,7 +203,8 @@ export function agendaControl(
       if (isOpen) raycast.showMessage(IVY_NOT_OPENED);
       return;
     }
-    await raycast.closeWindow();
+    // Closed meanwhile: the window that is open now may be another one.
+    if (isOpen) await raycast.closeWindow();
   }
 
   function readFromScratch() {
