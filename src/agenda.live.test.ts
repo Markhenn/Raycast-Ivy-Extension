@@ -52,7 +52,7 @@ const LIMIT = 120_000;
 
 afterAll(() => live.cleanUp(), LIMIT);
 
-const OPEN_ANSWERS = ["recorded", "refused"];
+const OPEN_ANSWERS = ["accepted", "refused"];
 
 describe("the live write test", () => {
   // First, so that nothing at all is changed when one of the four is not as it has to be.
@@ -65,10 +65,10 @@ describe("the live write test", () => {
   );
 
   it(
-    "E15.1: a task on a later day, --on=today -> recorded as completed today",
+    "E15.1: a task on a later day, --on=today -> completed; on which day it is then, and where Ivy keeps today",
     async () => {
       const { answer } = await live.completeOneOffOn("a later day", "today");
-      expect(answer).toBe("recorded");
+      expect(answer).toBe("accepted");
     },
     LIMIT,
   );
@@ -86,7 +86,7 @@ describe("the live write test", () => {
   );
 
   it(
-    "E15.5: a task on today, --on=today -> recorded, or refused and unchanged",
+    "E15.5: a task on today, --on=today -> completed, or refused and unchanged",
     async () => {
       const { answer } = await live.completeOneOffOn("today", "today");
       expect(OPEN_ANSWERS).toContain(answer);
@@ -95,7 +95,7 @@ describe("the live write test", () => {
   );
 
   it(
-    "E15.6: a task on today, --on=yesterday -> recorded, or refused and unchanged",
+    "E15.6: a task on today, --on=yesterday -> completed, or refused and unchanged",
     async () => {
       const { answer } = await live.completeOneOffOn("today", "yesterday");
       expect(OPEN_ANSWERS).toContain(answer);

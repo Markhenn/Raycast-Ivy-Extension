@@ -65,7 +65,7 @@ function start(tasks: FakeTask[], more: FakeDataset = {}) {
   const changes = () =>
     ivy.calls.filter(
       (call) =>
-        !/^(status|changes|interest list|day show|task search|task show)\b/.test(
+        !/^(status|changes|interest list|day show|task search|task show|journal list)\b/.test(
           call,
         ),
     );
@@ -100,6 +100,7 @@ async function wholeRun(live: ReturnType<typeof start>["live"]) {
 /** An item to ask a change for. What is made up here differs from Ivy's, so only the earlier checks can be the reason. */
 const chosen = (id: string, title: string): Item => ({
   ...{ id, title, state: "incomplete", day: TODAY },
+  otherDates: [],
   facts: "made up",
 });
 
@@ -409,7 +410,13 @@ describe("R22: the live write test keeps to its own tasks", () => {
     expect(changes()).toHaveLength(5 + 5 + 1 + 5 + 2 + 3);
   });
 
-  it.each([["day", "begin"], ["day", "done"], ["day", "skip"], ["sync"]])(
+  it.each([
+    ["day", "begin"],
+    ["day", "done"],
+    ["day", "skip"],
+    ["sync"],
+    ["journal", "list", "--from=2026-12-28", "--to=2026-12-29", "--sync"],
+  ])(
     "E22.9: asked to read with `%s %s` -> refused; Ivy is not called",
     async (...sub) => {
       const { ivy, live } = start([]);
@@ -427,14 +434,13 @@ describe("R22: the live write test keeps to its own tasks", () => {
 
     const results = await wholeRun(live);
 
-    const recorded = { answer: "recorded", dayState: "planning" };
-    expect(results.laterToday).toMatchObject({ ...recorded, day: TODAY });
-    expect(results.laterYesterday).toMatchObject({
-      ...recorded,
-      day: "2026-12-28",
-    });
-    expect(results.todayToday).toMatchObject(recorded);
-    expect(results.todayYesterday).toMatchObject(recorded);
+    // `--on` leaves the task on its planned day, as measured.
+    const accepted = { answer: "accepted", dayState: "planning" };
+    const later = { ...accepted, day: "2027-01-03" };
+    expect(results.laterToday).toMatchObject(later);
+    expect(results.laterYesterday).toMatchObject(later);
+    expect(results.todayToday).toMatchObject({ ...accepted, day: TODAY });
+    expect(results.todayYesterday).toMatchObject({ ...accepted, day: TODAY });
     expect(results.replies.moveFields).toContain("moved[].id");
     expect(results.replies.completeFields).toContain("completed[].id");
     const kept = { changedDays: [], cameBack: false, newIds: false };
@@ -447,7 +453,7 @@ describe("R22: the live write test keeps to its own tasks", () => {
     expect(results.again).toMatchObject(kept);
     expect(results.completedLater).toMatchObject({
       ...kept,
-      now: { state: "completed", day: TODAY },
+      now: { state: "completed", day: TOMORROW },
     });
 
     // The moved date kept rule and time here, so R3 takes it for a date of the series.
@@ -467,8 +473,8 @@ describe("R22: the live write test keeps to its own tasks", () => {
       agenda: "own row",
     });
     expect(results.again.again.taskShow?.time).toBeUndefined();
-    // For each of the four, what Ivy answered and what became of the task.
-    expect(lines.filter((line) => line.startsWith("R15:"))).toHaveLength(8);
+    // For each of the four: what Ivy answered, what became of the task, and where Ivy keeps the day it was done on.
+    expect(lines.filter((line) => line.startsWith("R15:"))).toHaveLength(12);
     expect(lines.join("\n")).not.toContain("CHANGED");
   });
 
@@ -510,7 +516,7 @@ describe("R22: the live write test keeps to its own tasks", () => {
       });
 
       await expect(live[step]()).rejects.toThrow("more than the one date");
-      expect(lines.at(-1)).toContain("OTHER DATES CHANGED on 2027-01-15;");
+      expect(lines.join("\n")).toContain("OTHER DATES CHANGED on 2027-01-15;");
     },
   );
 
@@ -527,19 +533,21 @@ describe("R22: the live write test keeps to its own tasks", () => {
     );
   });
 
-  it("E22.10: Ivy accepts --on=yesterday but records another day -> neither recorded nor refused", async () => {
+  it("E22.10: Ivy accepts --on=yesterday, but the task is on a day nobody named -> neither accepted nor refused", async () => {
     const { ivy, live, dataset } = start([]);
     const id = "c0000000-0000-4000-8000-000000000002";
     ivy.on(`task complete --on=yesterday ${id}`, {
       after: () =>
         Object.assign(dataset.tasks.find((t) => t.id === id) ?? {}, {
-          day: TODAY,
+          day: "2026-12-31",
         }),
     });
 
     await expect(
       live.completeOneOffOn("a later day", "yesterday"),
-    ).rejects.toThrow("not where it should be, completed on 2026-12-28");
+    ).rejects.toThrow(
+      "completed on 2027-01-03 or 2026-12-28 or 2026-12-29: on 2026-12-31",
+    );
   });
 
   it("E22.11: a whole run beside `Call the plumber`, also one that fails -> its title is in no line and no message", async () => {
@@ -596,6 +604,8 @@ describe("R22: something is not as expected", () => {
   const LATER = "2027-01-15";
   const moveOf = (id: string) => `task move --to=${MOVED_TO} ${id}`;
   const ideasOf = (id: string) => `task move --to=ideas ${id}`;
+  /** The first task a run adds beside Mark's four. */
+  const OWN_ID = "c0000000-0000-4000-8000-000000000254";
   const otherId = (id: string) => id.replace("b", "e");
 
   /** `start` with Mark's four, and a way to change a task behind the test's back. */
@@ -980,6 +990,125 @@ describe("R22: something is not as expected", () => {
       expect(lines.at(-1)).toContain(`completed on ${where}, ${day}`);
     },
   );
+
+  it.each([
+    ["its planned day", "2027-01-03"],
+    ["the day asked for", "2026-12-28"],
+    ["today", TODAY],
+  ])(
+    "E22.17: `--on=yesterday` leaves the test's own task on %s -> accepted, and written down",
+    async (where, day) => {
+      const { ivy, live, spoil, lines } = begin();
+      ivy.on(`task complete --on=yesterday ${OWN_ID}`, {
+        after: () => spoil(OWN_ID, { day }),
+      });
+
+      expect(
+        await live.completeOneOffOn("a later day", "yesterday"),
+      ).toMatchObject({ answer: "accepted", day });
+      expect(lines.at(-1)).toContain(`completed on ${where}, ${day}`);
+    },
+  );
+
+  it.each([
+    ["its planned day", TOMORROW],
+    ["the day asked for and today", TODAY],
+  ])(
+    "E22.17: `--on=today` leaves tomorrow's date of `[TEST] Repeat 4` on %s -> accepted, and written down",
+    async (where, day) => {
+      const { ivy, live, find, spoil, lines } = begin();
+      const { id } = find(FOUR, TOMORROW);
+      ivy.on(`task complete --on=today ${id}`, {
+        after: () => spoil(id, { day }),
+      });
+
+      expect(await live.completeLaterDate()).toMatchObject({
+        changedDays: [],
+        cameBack: false,
+        now: { day },
+      });
+      expect(lines.at(-1)).toContain(`completed on ${where}, ${day}`);
+    },
+  );
+
+  it("E22.17: tomorrow's date of `[TEST] Repeat 4` stays on its day, and an open one is there again -> nothing is changed any more", async () => {
+    const { ivy, live, find, dataset, expectStopped } = begin();
+    const { id } = find(FOUR, TOMORROW);
+    ivy.on(`task complete --on=today ${id}`, {
+      after: () =>
+        dataset.tasks.push({
+          ...find(FOUR, "2026-12-31"),
+          ...{ id: otherId(id), day: TOMORROW },
+        }),
+    });
+
+    await expect(live.completeLaterDate()).rejects.toThrow("more than the one");
+    await expectStopped();
+  });
+
+  it("E22.18: the test's own task is completed with --on=yesterday -> the day and moment the journal has it on are written down, and no other entry", async () => {
+    const doneOn = "2026-12-28";
+    const { live, lines, dataset } = begin([
+      {
+        title: `${OWN}later-on-yesterday, by hand`,
+        state: "completed",
+        doneOn,
+      },
+    ]);
+    Object.assign(dataset.tasks[0], { state: "completed", doneOn });
+
+    await live.completeOneOffOn("a later day", "yesterday");
+
+    expect(lines.at(-1)).toMatch(
+      /journal \(2026-12-28 to 2027-03-01\): on 2026-12-28 \(task, at 2026-12-28T10:00:00\+01:00\)\.$/,
+    );
+    expect(lines.join("\n")).not.toContain(PLUMBER);
+    expect(lines.join("\n")).not.toContain("by hand");
+  });
+
+  it("E22.18: the journal has no entry with that title, or has it under another id -> written down", async () => {
+    const none = begin();
+    none.ivy.on("journal list --from=2026-12-28 --to=2027-03-01", {
+      edit: (data) => (data.days = []),
+    });
+    await none.live.completeToday();
+    expect(none.lines.at(-1)).toContain("2027-03-01): no entry");
+
+    const other = begin();
+    other.ivy.on("journal list --from=2026-12-28 --to=2027-03-01", {
+      edit: ({ days }) => (days[0].entries[0].item.id = otherId(OWN_ID)),
+    });
+    await other.live.completeToday();
+    expect(other.lines.at(-1)).toContain("on 2026-12-29 (task, at");
+    expect(other.lines.at(-1)).toContain("under another id");
+  });
+
+  it("E22.18: the journal cannot be read -> nothing is changed any more", async () => {
+    const { ivy, live, expectStopped } = begin();
+    ivy.on("journal list --from=2026-12-28 --to=2027-03-01", { timeOut: true });
+
+    await expect(live.completeToday()).rejects.toThrow("journal list");
+    await expectStopped();
+  });
+
+  it("E22.18: `task show` has another field with a date -> its name and date are written down, but no note that is one", async () => {
+    const { ivy, live, lines } = begin();
+    ivy.on(`task show ${OWN_ID}`, {
+      edit: (data) =>
+        Object.assign(data, {
+          completion: { at: "2026-12-28T10:00:00+01:00", by: "hand" },
+          doneDay: "2026-12-28",
+          notes: "2026-01-01",
+        }),
+    });
+
+    await live.completeOneOffOn("a later day", "yesterday");
+
+    expect(lines.at(-1)).toContain(
+      'other dates in "task show": completion.at 2026-12-28T10:00:00+01:00, doneDay 2026-12-28;',
+    );
+    expect(lines.join("\n")).not.toContain("2026-01-01");
+  });
 
   it.each([
     ["another day", { day: TOMORROW }],

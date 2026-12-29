@@ -175,7 +175,7 @@ Three words the rules share:
 
 ### R15: Complete on…
 
-- E15.1: `Renew the passport`, on 2027-05-14, pick today -> recorded as completed on 2026-12-29.
+- E15.1: `Renew the passport`, on 2027-05-14, pick today -> recorded as completed on 2026-12-29. (contradicted by the live test, 2026-12-29: Ivy 2.1.1 accepts it and completes the task, but the task stays on its planned day; see Questions)
 - E15.2: the picker offers no day after today.
 - E15.3: Ivy refuses the day picked, for example with `day-done` -> Ivy's own message, and the task is unchanged.
 - E15.4: the live test shows Ivy accepts no day but today -> this action is dropped, because Complete already does that.
@@ -271,7 +271,8 @@ Checked against the invented Ivy, in the everyday suite.
 - E22.14: (proposed) Ivy accepts a change, but the task is not on the day and in the state it should be -> it is not touched again. When it only has another id, that is said, E18.6 leaves it in Ideas, and the other steps go on.
 - E22.15: (proposed) Ivy says no and everything is as before, apart from ids at most -> "refused", and the other steps go on. A step that needed the refused change says that it is not tried and why. Ivy says no and something has changed -> not "refused", and nothing is changed any more.
 - E22.16: (proposed) Ivy accepts a change and the reading after it fails -> the answer and the names of its fields are written down already.
-- E22.17: (proposed) `task complete` without a day, for the test's own task on a later day -> its planned day and today are both accepted, and which one it was is written down; any other day or state stops the run.
+- E22.17: (proposed) `task complete`, with or without `--on`, for the test's own task or a date of `[TEST] Repeat` -> completed on its planned day, on the day asked for or on today is accepted, and which one it is is written down; any other day or state stops the run.
+- E22.18: (proposed) a task was completed -> written down: the day and moment the journal has it on, or that it has no such entry, and every other field of `task show` with a date in it. Nothing of any other entry is printed.
 
 ## Not End to End
 
@@ -331,7 +332,8 @@ Checked against the invented Ivy, in the everyday suite.
 ## Questions
 
 - R15: does Ivy accept a past day, which is always done, and does it accept `--on` for a task on today while today is going? Only a write can tell. [offer every day up to today and show Ivy's own message when it refuses; E15.4 if it accepts only today]
-- R17: what does Ivy's reply to `task complete` and `task move` carry? Not measured, because it takes a write. [the message uses the title the list already has; the reply only decides whether it worked]
+- R15: what does "recorded as completed on" a day mean, now that E15.1 is contradicted? Measured 2026-12-29, Ivy 2.1.1, today planning: `task complete --on=today` on a one-off task planned for 2027-01-03 is accepted, and `task show` then has it completed and still on 2027-01-03. Not known yet: whether Ivy keeps the day it was done on somewhere else, for example in the journal (E22.18 looks there), and whether a date of a repeat does the same (E18.4). It depends on this what rules R14 (a later task "as completed today") and R15 ("records the task as completed on it") say, and examples E14.2, E15.1, E15.4, E15.5, E15.6, E17.12 (its message names a day) and E18.4. [open, the wording is Mark's to decide after the next run; until then those lines stay as they are, and the live test accepts the days of E22.17 and writes down which one it was]
+- R17: what does Ivy's reply to `task complete` and `task move` carry? Measured 2026-12-29 for `task complete --on=today` on a one-off task: `changed[]` with `id`, `state`, `supertask` and `title`, and `sync`. Not yet for the others, because it takes a write. [the message uses the title the list already has; the reply only decides whether it worked]
 - R18: does moving or completing one date of a repeating task leave the other dates alone? Only a write can tell. [yes, all actions stay; a kind of change that fails its own test is left off, see R18]
 - R3: (proposed) does a date that was moved to another day keep its repeat rule and time? If so, it has the same title, interest, rule and time as its series, and the Agenda hides it behind the series' earliest date. Only a write can tell. [E18.5 and E18.6 write it down; whether R3 changes is decided on the result]
 

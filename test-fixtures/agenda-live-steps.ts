@@ -35,7 +35,13 @@ const READS = [
   "day show",
   "task search",
   "task show",
+  "journal list",
 ];
+/** The two days `journal list` is asked for. The adapter has no option for them, so they come with the command. */
+const JOURNAL_DAYS =
+  /^(journal list) --from=\d{4}-\d{2}-\d{2} --to=\d{4}-\d{2}-\d{2}$/;
+/** A day, or a moment as the journal writes it. */
+const DATE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
 /** All 36 characters. Ivy also accepts a part of an id, and a part can mean another task. */
 const COMPLETE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -58,6 +64,8 @@ export interface Item {
   repeat?: string;
   time?: string;
   interestId?: string;
+  /** Every other field with a date in it, by name, e.g. `doneDay 2026-12-28`. */
+  otherDates: string[];
   /** Everything but id and day: state, rule, time and the rest, to tell whether a date is still what it was. */
   facts: string;
 }
@@ -141,6 +149,24 @@ function listOf(value: unknown, what: string): RecordLike[] {
 const textOf = (value: unknown) =>
   typeof value === "string" ? value : undefined;
 
+/** Every value in a reply with the names that lead to it, e.g. `moved[].id`. No key that could itself be a value. */
+function leavesOf(value: unknown, path = ""): [string, unknown][] {
+  if (Array.isArray(value)) {
+    const inner = value.flatMap((each) => leavesOf(each, `${path}[]`));
+    return inner.length > 0 ? inner : [[`${path}[]`, undefined]];
+  }
+  if (typeof value !== "object" || value === null) return [[path, value]];
+  return Object.entries(value).flatMap(([key, inner]) => {
+    const name = /^[A-Za-z]{1,30}$/.test(key) ? key : "(unnamed)";
+    return leavesOf(inner, path === "" ? name : `${path}.${name}`);
+  });
+}
+
+/** The names only, never a value. */
+const fieldsOf = (value: unknown) => [
+  ...new Set(leavesOf(value).map(([name]) => name)),
+];
+
 /** `day` is for `day show`, whose items carry none of their own. */
 function itemOf(value: RecordLike, day?: string): Item {
   const id = textOf(value.id);
@@ -161,6 +187,10 @@ function itemOf(value: RecordLike, day?: string): Item {
     repeat: textOf(repeat),
     time: textOf(time),
     interestId,
+    // Title and notes are Mark's words, also when they are a date.
+    otherDates: leavesOf({ ...value, day: "", title: "", notes: "" })
+      .filter(([, inner]) => DATE.test(String(inner)))
+      .map(([name, inner]) => `${name} ${inner}`),
     facts: JSON.stringify([
       ...[state, repeat ?? null, repeatAfter ?? null, time ?? null],
       ...[interestId ?? null, supertask ?? null, notes ?? null],
@@ -176,6 +206,34 @@ function entriesOf({ days, search, index }: Snapshot): Item[] {
   const all = [...days.values(), search, index].flat();
   const key = (item: Item) => [item.id, placeOf(item), item.facts].join();
   return [...new Map(all.map((item) => [key(item), item])).values()];
+}
+
+/**
+ * The days a completed task may be on. Ivy left the first one on its planned day although `--on` named another (measured
+ * 2026-12-29), so which one it is, is an answer and not an error.
+ */
+const daysToComplete = (
+  { on }: Extract<Change, { kind: "complete" }>,
+  { day }: Item,
+  today: string,
+) => ({
+  "its planned day": day,
+  ...(on && {
+    "the day asked for": on === "today" ? today : addDays(today, -1),
+  }),
+  today,
+});
+
+function goalOf(how: Change, original: Item, today: string): Goal {
+  if (how.kind === "complete") {
+    const days = Object.values(daysToComplete(how, original, today));
+    return {
+      days: [...new Set(days)].filter((day) => day !== undefined),
+      state: "completed",
+    };
+  }
+  const days = how.kind === "move" && how.to !== "ideas" ? [how.to] : [];
+  return { days, state: "incomplete" };
 }
 
 /** What is different apart from the one item that was `original` before and is `now` after. Order does not count. */
@@ -216,19 +274,6 @@ function compare(
   }
   result.changedDays.sort();
   return result;
-}
-
-/** The names of a reply's fields, e.g. `moved[].id`. Never a value, and no key that could be one. */
-function fieldsOf(value: unknown, path = ""): string[] {
-  if (Array.isArray(value)) {
-    const inner = value.flatMap((each) => fieldsOf(each, `${path}[]`));
-    return [...new Set(inner.length > 0 ? inner : [`${path}[]`])];
-  }
-  if (typeof value !== "object" || value === null) return [path];
-  return Object.entries(value).flatMap(([key, inner]) => {
-    const name = /^[A-Za-z]{1,30}$/.test(key) ? key : "(unnamed)";
-    return fieldsOf(inner, path === "" ? name : `${path}.${name}`);
-  });
 }
 
 function inWords(item?: Item): string {
@@ -289,7 +334,8 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
 
   /** Only what cannot change anything gets through here. */
   const readOnly: AgendaRun = async (call) => {
-    if (!READS.includes(call.sub.join(" ")) || call.class === "write") {
+    const command = call.sub.join(" ").replace(JOURNAL_DAYS, "$1");
+    if (!READS.includes(command) || call.class === "write") {
       throw new Error("refused: this is not one of the reading commands");
     }
     return ivy({ ...call, class: "read" });
@@ -299,7 +345,8 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
     const result = await readOnly(call);
     if (result.kind === "ok") return recordOf(result.data, "data");
     const why = result.kind === "error" ? result.code : result.kind;
-    throw new Error(`Ivy did not answer "${call.sub.join(" ")}": ${why}`);
+    const command = call.sub.slice(0, 2).join(" ");
+    throw new Error(`Ivy did not answer "${command}": ${why}`);
   }
 
   /** The item with this id, or `undefined` when Ivy does not know it. */
@@ -539,9 +586,9 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
     { title, today, before }: Omit<Series, "dates">,
     original: Item,
     how: Change,
-    goal: Goal,
     changed: (now: Item) => void = () => undefined,
   ) {
+    const goal = goalOf(how, original, today);
     if ((await todayInIvy()).today !== today) {
       throw new Error(`${what}: Ivy's day has turned meanwhile`);
     }
@@ -569,10 +616,42 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
     say(
       `${what}: now ${inWords(now)}${now.id === original.id ? "" : ", under another id"}; ${othersInWords(others, after)}.`,
     );
+    if (how.kind === "complete") {
+      const named = Object.entries(daysToComplete(how, original, today))
+        .filter(([, day]) => day === now.day)
+        .map(([name]) => name);
+      say(
+        `${what}: completed on ${named.join(" and ")}, ${now.day}; other dates in "task show": ${now.otherDates.join(", ") || "none"}; ${await journalOf(now, today)}.`,
+      );
+    }
     if (others.changedDays.length > 0 || others.cameBack) {
       throw new Error(`${what}: it changed more than the one date`);
     }
     return { ...others, now, after, fields: answer.fields };
+  }
+
+  /**
+   * Where the journal has a completed task. It lists what was done, whatever its title, so everything but the entries with
+   * this exact title is dropped here.
+   */
+  async function journalOf({ id, title }: Item, today: string) {
+    const [from, to] = [addDays(today, -1), lastDayShown(today)];
+    const { days } = await read({
+      sub: ["journal", "list", `--from=${from}`, `--to=${to}`],
+    });
+    const found = listOf(days, "days").flatMap(({ day, entries }) =>
+      listOf(entries, "entries").flatMap(({ at, kind, item }) => {
+        const task = item === undefined ? {} : recordOf(item, "item");
+        if (task.title !== title) return [];
+        const what = kind === "task" || kind === "session" ? kind : "other";
+        const when = DATE.test(String(at)) ? at : "an unreadable time";
+        const other = task.id === id ? "" : ", under another id";
+        return [
+          `on ${isDay(day) ? day : "an unreadable day"} (${what}, at ${when}${other})`,
+        ];
+      }),
+    );
+    return `journal (${from} to ${to}): ${found.join(", ") || "no entry"}`;
   }
 
   async function lookAt(
@@ -633,7 +712,6 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
     async (where: "a later day" | "today", on: "today" | "yesterday") => {
       const { today, dayState, version } = await todayInIvy();
       const start = where === "today" ? today : addDays(today, 5);
-      const asked = on === "today" ? today : addDays(today, -1);
       const name = `${where === "today" ? "today" : "later"}-on-${on}`;
       const task = await add(name, start);
       const before = await look(task.title, today);
@@ -644,9 +722,8 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
           { title: task.title, today, before },
           task,
           { kind: "complete", on },
-          { days: [asked], state: "completed" },
         );
-        return { answer: "recorded" as const, dayState, day: now.day };
+        return { answer: "accepted" as const, dayState, day: now.day };
       } catch (failure) {
         if (!(failure instanceof IvySaidNo)) throw failure;
         return { answer: "refused" as const, dayState, code: failure.code };
@@ -665,24 +742,17 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
       { title, today, before: await look(title, today) },
       task,
       { kind: "move", to: day },
-      { days: [day], state: "incomplete" },
     );
     const complete = await carryOut(
       'R17: "task complete"',
       { title, today, before: move.after },
       move.now,
       { kind: "complete" },
-      // "It stays where it is", says Ivy's help. Not measured, so today is accepted too.
-      { days: [day, today], state: "completed" },
-    );
-    const completedOn = complete.now.day;
-    say(
-      `R17: "task complete" without a day, for a task on a later day: completed on ${completedOn === day ? "its planned day" : "today"}, ${completedOn}.`,
     );
     return {
       moveFields: move.fields,
       completeFields: complete.fields,
-      completedOn,
+      completedOn: complete.now.day,
     };
   });
 
@@ -703,7 +773,6 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
     date: "today's" | "tomorrow's",
     does: string,
     how: (today: string) => Change,
-    goal: (today: string) => Goal,
   ) =>
     step(async () => {
       const series = await takeSeries(number);
@@ -713,7 +782,6 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
         series,
         original,
         how(series.today),
-        goal(series.today),
         (now) => changedDates.set(number, { series, original, now }),
       ).catch((failure) => {
         if (failure instanceof IvySaidNo) refusals.set(number, failure.message);
@@ -732,33 +800,24 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
       `there is no changed date of "${repeatTitle(number)}" to look at. ${refusals.get(number) ?? stopped ?? "The step that changes it did not run"}`,
     );
   const targetDay = (today: string) => addDays(today, DAYS_TO_MOVE);
-  const completeToday = changeDate(
-    1,
-    "today's",
-    "completed",
-    () => ({ kind: "complete" }),
-    (today) => ({ days: [today], state: "completed" }),
-  );
+  const completeToday = changeDate(1, "today's", "completed", () => ({
+    kind: "complete",
+  }));
   const moveDate = changeDate(
     2,
     "tomorrow's",
     `moved ${DAYS_TO_MOVE} days from today`,
     (today) => ({ kind: "move", to: targetDay(today) }),
-    (today) => ({ days: [targetDay(today)], state: "incomplete" }),
   );
-  const sendDateToIdeas = changeDate(
-    3,
-    "tomorrow's",
-    "moved to Ideas",
-    () => ({ kind: "move", to: "ideas" }),
-    () => ({ days: [], state: "incomplete" }),
-  );
+  const sendDateToIdeas = changeDate(3, "tomorrow's", "moved to Ideas", () => ({
+    kind: "move",
+    to: "ideas",
+  }));
   const completeLaterDate = changeDate(
     4,
     "tomorrow's",
     "completed as today",
     () => ({ kind: "complete", on: "today" }),
-    (today) => ({ days: [today], state: "completed" }),
   );
 
   /** R3: how Ivy and the Agenda show the date `moveDate` has moved. Changes nothing. */
@@ -792,7 +851,6 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
       { title, today, before },
       now,
       { kind: "move", to: day },
-      { days: [day], state: "incomplete" },
     );
     const again = await lookAt({ ...inIdeas, now: planned.now }, planned.after);
     say(`R3: the date of "${title}" planned again: ${wordsFor(again)}.`);

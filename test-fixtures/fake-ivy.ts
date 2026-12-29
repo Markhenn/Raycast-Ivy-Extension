@@ -8,7 +8,8 @@
  * It copies Ivy 2.1.1 as measured on 2026-12-29. `src/agenda-real.test.ts` holds both to the same shapes.
  *
  * What it answers to a change (`task add`, `complete`, `move`, `delete`) follows Ivy's help and is NOT measured: what
- * the replies carry and what a moved date keeps is what `src/agenda.live.test.ts` is there to find out.
+ * the replies carry and what a moved date keeps is what `src/agenda.live.test.ts` is there to find out. One thing is
+ * measured (its first run, 2026-12-29): `task complete --on=today` leaves a one-off task of a later day on that day.
  */
 
 export interface FakeTask {
@@ -28,6 +29,8 @@ export interface FakeTask {
   repeatAfter?: string;
   /** A date of a repeat Ivy only calculates: `day show` lists it, the index and the search do not know it. */
   calculated?: boolean;
+  /** The day the journal has it on once it is completed. That this is the day of `--on` is a guess, not measured. */
+  doneOn?: string;
   /** A day that is done and still lists this task, although it went back to Ideas from there. */
   stillListedOn?: string;
 }
@@ -296,10 +299,35 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
           if (task.day === today() && dayState() === "going") {
             throw new IvyError(6, "day-going", "Its day is going.");
           }
-          task.day = dayNamed(on);
+          // Measured: the task stays on its planned day, whatever day `--on` names.
         }
-        Object.assign(task, { state: "completed", calculated: false });
+        const doneOn = dayNamed(on ?? "today");
+        Object.assign(task, { state: "completed", calculated: false, doneOn });
         return { completed: [item(task, true)] };
+      },
+    },
+    // The fields are measured (2026-12-29): an item in the journal has no day of its own.
+    "journal list": {
+      flags: ["--from", "--to"],
+      answer: (_, option) => {
+        const to = dayNamed(option("--to") ?? "today");
+        const from = dayNamed(option("--from") ?? to);
+        const done = tasks.filter(
+          ({ doneOn }) => doneOn && doneOn >= from && doneOn <= to,
+        );
+        const days = [...new Set(done.map((task) => task.doneOn))].sort();
+        return {
+          days: days.reverse().map((day) => ({
+            day,
+            entries: done
+              .filter((task) => task.doneOn === day)
+              .map((task) => ({
+                at: `${day}T10:00:00+01:00`,
+                kind: "task",
+                item: item(task, false),
+              })),
+          })),
+        };
       },
     },
     "task move": {
