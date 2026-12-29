@@ -71,5 +71,5 @@
     "typecheck": "tsc --noEmit",
     "test:live": "IVY_LIVE=1 vitest run --config vitest.live.config.mts"
   },
-  "version": "0.1.0"
+  "version": "0.1.1"
 }

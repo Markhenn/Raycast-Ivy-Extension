@@ -5,6 +5,26 @@ All notable changes to the Raycast Ivy extension are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are
 `MAJOR.MINOR.PATCH.MICRO`.
 
+## [0.1.1.0] - 2026-12-29
+
+### Added
+
+- **Agenda shows everything planned in Ivy in one list, in date order.** One section per day. Each row carries what the
+  task has: a star for a supertask, the repeat rule in words, the time, a mark for notes and the interest. It only reads:
+  nothing in Ivy can be changed from it. It needs Ivy 2.1.1 or later.
+- **Type to filter by title or interest.** The days stay in date order while you do.
+- **It keeps up while it is open.** A change in Ivy shows within a few seconds, without a key press, and so does a new day.
+- **A failure says what is wrong and goes away by itself.** The Agenda tries again on its own, after 3 seconds at first and
+  at most a minute apart. Try Again reads at once.
+- **It says so while Ivy isn't running**, because changes from your other devices may be missing then. Return on that row
+  opens Ivy.
+
+### Known limits
+
+- A repeating task more than two months away can be missing or show a later date than its next one. A task that
+  far away with no interest can be missing when no word in its title starts with a Latin letter or a digit.
+- Two separate repeating tasks with the same title, interest, repeat rule and time show as one row.
+
 ## [0.1.0.1] - 2026-12-29
 
 Nothing changes in Raycast with this version. Quick Add works as before, and there is no new command.
