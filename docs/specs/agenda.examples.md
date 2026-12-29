@@ -1,0 +1,205 @@
+# Example Mapping: agenda
+
+## Story
+
+As Mark, I want one list of everything I have planned in Ivy, in date order, however far away, so
+that no task gets lost and I can deal with it without scrolling Ivy to its day.
+
+Scope: reading Ivy's planned tasks, the `agenda` command (`mode: view`), and its actions. It is build
+step 4 of the design. Three pieces, built one after another, each checked by itself:
+
+- **Piece 1, reading:** R1 to R6. No Raycast import.
+- **Piece 2, the list:** R7 to R11, and R19.
+- **Piece 3, the actions:** R12 to R18.
+
+Where this map and `docs/designs/raycast-ivy-extension.md` disagree, this map wins: the design was
+written against Ivy 2.1.0. Dropped from it: the 30-day scan and its setting, the Deep Sweep command,
+the coverage footer, the table of when each action is enabled, and filtering out reminders and events.
+
+Every task, interest and date below is invented. In every example Ivy's today is Tue 29 Dec 2026
+unless it says otherwise. Facts marked "measured" come from Ivy 2.1.1 (439), 2026-12-28 and 29.
+
+Three words the rules share:
+
+- **index:** the reply to `interest list --with-tasks`, every open task and idea that has an interest.
+- **stored / calculated:** Ivy keeps an id for a stored task. Other dates of a scheduled repeat it calculates when `day show` asks for a day, and from the day after tomorrow `task show` answers "not found" for those ids (measured).
+- **look-only:** a row whose task cannot be changed from here. R4 decides which rows are.
+
+## Rules
+
+- R1 [test]: A task is **planned** when it is open and on a day that has not ended. A day has ended when it is before Ivy's today, or is today and today is marked done. Only planned tasks are in the Agenda (D51 A). Every other rule uses this definition.
+- R2 [test]: Reading asks `status` first, then the index, then `task search` once for each letter a to z and digit 0 to 9, then `day show` for today and the 7 days after it. The results are merged into one list with each task once (D39 A, D43 B).
+- R3 [test]: A repeating task is one row, at its earliest planned date (D40 A). Two tasks are the same repeating task when title, interest and repeat rule are all equal, because Ivy gives a series no id of its own (measured).
+- R4 [test]: A row is look-only when it repeats on a schedule, is on the day after tomorrow or later, and its id is in neither the index nor a search result (D43 B).
+- R5 [test]: Reading is all or nothing: one failed call and there is no list, only the failure (D50 A).
+- R6 [live]: The real Ivy's replies carry the fields these rules read. A read-only test in the everyday suite holds this; it asserts field names and types and never prints a title.
+- R7 [test]: The list has one section per day that has rows, in date order. Its heading names the day (D44 A).
+- R8 [test]: A row shows title, supertask star, repeat mark with its rule, time, an icon when there are notes, and interest (D44 A).
+- R9 [test]: The repeat rule is shown in words (D40 A).
+- R10 [test]: Typing filters by title and interest (D44 A).
+- R11 [test]: While reading there is a loading bar and no rows. A failure shows Ivy's own message and "Try Again" (D50 A). Nothing is kept on disk between openings.
+- R12 [test]: The actions, in this order, with these keys: Open in Ivy (Return), Complete (Command+Return), Complete on… (Command+Shift+Return), Move to a Day (Command+S), Move to Tomorrow (Command+T), Move to Ideas (Command+I). The first two keys come from the order, not from a setting (D38 A, D42, D45 A, D48 A, D52 A).
+- R13 [test]: Open in Ivy opens the exact task through `deeplink://action/<id>`, handed to Ivy by name (D41). The link is unpublished; if an Ivy update breaks it, Return only opens Ivy.
+- R14 [test]: Complete records today's task as completed where it is, and a task on a later day as completed today, without asking (D46 B, D48 A).
+- R15 [live]: Complete on… asks for a day, today at the latest, and records the task as completed on it (D48 A).
+- R16 [test]: Move to a Day opens Raycast's date picker, date only, today at the earliest. Move to Tomorrow and Move to Ideas ask nothing (D45 A).
+- R17 [test]: After an action a one-line message says what happened, the list stays open and is read again (D49 A).
+- R18 [live]: An action on one date of a repeating task leaves its other dates unchanged. If the live test shows otherwise, repeating rows keep only Open in Ivy and Complete (D47 A, fallback B).
+- R19 [test]: The README and the command's description in `package.json` say what the Agenda can miss; the list itself does not (D53 A).
+
+## Examples
+
+### R1: planned means open, on a day that has not ended
+
+- E1.1: `Renew the passport`, open, on 2027-05-14 -> in the Agenda.
+- E1.2: `Learn to juggle`, open, no day -> not in the Agenda; it is an idea.
+- E1.3: `Water the plants`, incomplete, still listed by `day show 2026-12-28` -> not in the Agenda; that day has ended and Ivy sends the task back to Ideas.
+- E1.4: today is marked done and `day show today` still lists `Call the plumber` as incomplete -> not in the Agenda, and there is no Today section.
+- E1.5: `Call the plumber`, on today, completed or canceled -> not in the Agenda.
+- E1.6: today is planning, or going -> `Call the plumber`, open and on today, is in the Agenda in both cases.
+
+### R2: where the tasks come from
+
+- E2.1: `Renew the passport`, no interest, on 2044-05-14 -> found, through a search for `r`. The index does not carry it and no day scan would reach it.
+- E2.2: `Review the budget`, interest Money, in the index, in the search for `b` and in `day show 2027-01-01` -> one row.
+- E2.3: Ivy's today is 2026-12-29 -> `day show` runs for 2026-12-29 up to and including 2027-01-05. A weekly task just completed on its day therefore still shows its next date.
+- E2.4: it is 01:00 on 30 Dec on the Mac, but Ivy's days start at 04:00 -> today is what `status` says, 2026-12-29, for every rule here.
+- E2.5: `Ölwechsel buchen`, no interest, on 2027-06-10 -> found; Ivy answers a search for `o` with `Ö` titles too (measured).
+- E2.6: a search returns finished tasks beside open ones -> the finished ones are dropped by R1.
+- E2.7: the same id comes back with two different days, because it was moved while reading -> the `day show` answer wins, then the index, then search.
+- E2.8: reading runs at most 8 calls at a time.
+
+### R3: one row per repeating task
+
+- E3.1: `Water the plants`, `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR`, on five of the next days -> one row, on 2026-12-29.
+- E3.2: `Stretch` every Friday in Health and `Stretch` every Friday in Garden -> two rows; the interest differs.
+- E3.3: `Pay the rent`, calculated for 2027-01-01 and stored for 2027-02-01 -> one row, on 2027-01-01, the earlier date, even though it is look-only.
+- E3.4: `Call the plumber` twice on 2026-12-30, neither repeating -> two rows; R3 is for repeating tasks only.
+- E3.5: `Descale the kettle`, `repeatAfter` 3w, on 2027-01-08 -> one row on that day.
+
+### R4: which rows are look-only
+
+- E4.1: `Stretch`, every Friday, calculated for 2027-01-01 -> look-only.
+- E4.2: `Water the plants`, calculated for 2026-12-29 or 2026-12-30 -> not look-only; Ivy knows the ids of today and tomorrow (measured on two days).
+- E4.3: `Review the budget`, monthly, stored for 2027-01-01 in the index -> not look-only.
+- E4.4: `✈️`, not repeating, no interest, on 2027-01-02, found only by `day show` -> not look-only; a task that does not repeat is always stored.
+
+### R5: all or nothing
+
+- E5.1: 45 calls succeed and the search for `q` times out -> the result is that failure, with no tasks in it.
+- E5.2: Command-Line Access is off -> `status` says so and no other call is made.
+- E5.3: an item in a reply has no `id`, `title` or `state` -> the call counts as failed; the item is not skipped without a word.
+- E5.4: no interests at all, `interests: []` -> not a failure; an empty index is a valid answer.
+- E5.5: every reply carries the note `overdue-days-pending` -> not a failure and not shown (D51 A). Any other note is shown once, in Ivy's words, with the list.
+
+### R6: the real replies
+
+- E6.1: `interest list --with-tasks` on the real Ivy -> `interests[]`, each with `tasks[]` and `ideas[]`; every task has `id`, `title`, `state`, `supertask`, `day`.
+- E6.2: `day show today` -> `day`, `state`, `items[]`; `status` -> `today`, `dayState`; `task search e` -> `results[]`.
+
+### R7: sections
+
+- E7.1: tasks on 2026-12-29, 2026-12-30 and 2027-05-14 only -> three sections in that order, and none for the days between.
+- E7.2: headings -> `Today · Tue 29 Dec`, `Tomorrow · Wed 30 Dec`, `Thu 31 Dec`, `Fri 14 May 2027`. The year shows when it is not the current one.
+- E7.3: rows on a day `day show` was asked for -> Ivy's own order. Rows on a later day -> by title.
+
+### R8: a row
+
+- E8.1: `Review the budget`, monthly on the 1st, has notes, interest Money, no time -> title, repeat mark with `Monthly on the 1st`, notes icon, `Money`.
+- E8.2: `Call the plumber`, time 14:00, interest Home, nothing else -> title, `14:00`, `Home`; no star, no repeat mark, no notes icon.
+- E8.3: `Renew the passport`, supertask, no interest -> star and title; nothing stands in for the missing interest.
+- E8.4: a look-only row -> looks like any other row; only its actions differ (E12.3).
+
+### R9: the repeat rule in words
+
+- E9.1: `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR` -> `Every weekday`; `FREQ=WEEKLY;BYDAY=FR` -> `Every Friday`; `FREQ=WEEKLY;BYDAY=MO,WE` -> `Every Monday, Wednesday`; `FREQ=DAILY` -> `Every day`.
+- E9.2: `FREQ=MONTHLY;BYMONTHDAY=1` -> `Monthly on the 1st`; `FREQ=MONTHLY;BYDAY=-1SA` -> `Monthly on the last Saturday`; `FREQ=MONTHLY;BYDAY=1SU` -> `Monthly on the first Sunday`.
+- E9.3: `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO` -> `Every 2 weeks on Monday`; `FREQ=MONTHLY;INTERVAL=3;BYDAY=1SU` -> `Every 3 months on the first Sunday`.
+- E9.4: `repeatAfter` 3w -> `3 weeks after completion`.
+- E9.5: a rule this extension does not know -> `Repeats`, never the raw rule and never a failure.
+
+### R10: filtering
+
+- E10.1: typing `budget` -> `Review the budget`.
+- E10.2: typing `money` -> every row whose interest is Money.
+- E10.3: a word that is only in a task's notes -> no match; searching notes belongs to the Search command.
+
+### R11: loading, empty and failed
+
+- E11.1: opening the command -> loading bar and no rows until all of it has arrived, about 1 second (measured: 0.9 to 1.1 s).
+- E11.2: Command-Line Access off -> a screen with `Turn on Command-Line Access in Ivy › Settings › General` and Try Again.
+- E11.3: the search for `q` times out -> a screen with `Ivy did not answer in time.` and Try Again; no rows.
+- E11.4: nothing planned -> `Nothing planned`, not an error.
+- E11.5: opening the command a second time -> Ivy is asked again; no list is kept from the first time.
+
+### R12: the actions and their keys
+
+- E12.1: a row on 2027-05-14 -> Open in Ivy, Complete, Complete on…, Move to a Day, Move to Tomorrow, Move to Ideas, in that order.
+- E12.2: a row on tomorrow -> the same without Move to Tomorrow.
+- E12.3: a look-only row -> Open in Ivy only.
+
+### R13: Open in Ivy
+
+- E13.1: Return on a task with id `01a2b3c4-…` -> Ivy opens with that task, ready to edit. Mark ran this by hand on 2026-12-29.
+- E13.2: Return -> Raycast closes, because Ivy is now in front.
+- E13.3: Return on a look-only row -> the same link is sent; Ivy may open without showing the task.
+
+### R14: Complete
+
+- E14.1: `Call the plumber`, on today -> `task complete` with no `--on`.
+- E14.2: `Renew the passport`, on 2027-05-14 -> `task complete` with `--on=today`.
+- E14.3: today is still planning, Begin Day never pressed -> E14.1 is the same; Ivy completes a task whatever its day's state (its help says so).
+
+### R15: Complete on…
+
+- E15.1: `Renew the passport`, on 2027-05-14, pick today -> recorded as completed on 2026-12-29.
+- E15.2: the picker offers no day after today.
+- E15.3: Ivy refuses the day picked, for example with `day-done` -> Ivy's own message, and the task is unchanged.
+- E15.4: the live test shows Ivy accepts no day but today -> this action is dropped, because Complete already does that.
+
+### R16: moving
+
+- E16.1: Command+S, pick 14 May 2027 -> `task move` with `--to=2027-05-14`.
+- E16.2: Command+T -> `task move` with `--to=tomorrow`.
+- E16.3: Command+I -> `task move` with `--to=ideas`.
+- E16.4: the Mac is in Berlin and the picker returns midnight on 14 May -> `2027-05-14`, not the day before, which is what the same moment is called in UTC.
+- E16.5: the picker is left without a date -> no call is made.
+
+### R17: after an action
+
+- E17.1: Command+Return on `Call the plumber` -> `Completed: Call the plumber`; the list is read again and the row is gone.
+- E17.2: Command+S to 14 May 2027 -> `Moved to Fri 14 May 2027: Call the plumber`; the row is now in that section.
+- E17.3: Command+I -> `Moved to Ideas: Call the plumber`; the row is gone.
+- E17.4: completing today's `Water the plants`, every weekday -> after reading again its row is on tomorrow.
+- E17.5: Ivy says no, for example the task was deleted in Ivy meanwhile -> Ivy's own message, and the list is read again.
+- E17.6: Ivy never answers a change -> `Not confirmed. The list shows what Ivy has now.`, and the list is read again.
+- E17.7: the change is saved but `sync` is `pending` -> `Completed (this Mac only): Call the plumber`.
+- E17.8: a second action pressed before the list has been read again -> ignored, so a double press never completes the task that moved into the row's place.
+- E17.9: while the list is read again -> the old rows stay visible until the new ones arrive.
+- E17.10: the action worked but reading again fails -> the failure screen of R11 replaces the old rows.
+
+### R18: one date of a repeating task
+
+- E18.1: a made-up task repeating every day, today's date completed -> tomorrow's date is still open and still repeats.
+- E18.2: the same task, one date moved to another day -> the dates after it are unchanged.
+- E18.3: the same task, one date moved to Ideas -> the dates after it are unchanged.
+- E18.4: the same task, a later date completed as today -> only that date is completed; the dates before and after it are still open.
+
+### R19: saying what can be missing
+
+- E19.1: a repeating task more than 7 days away whose date is not stored, or is stored but has no interest -> not in the list; the README and the command's description both say that repeating tasks more than a week away can be missing.
+- E19.2: `✈️`, no interest, on 2031-03-01, no word in its title starting with a Latin letter or digit -> not in the list; the README says so.
+
+## Questions
+
+- R15: does Ivy accept a past day, which is always done, and does it accept `--on` for a task on today while today is going? Only a write can tell. [offer every day up to today and show Ivy's own message when it refuses; E15.4 if it accepts only today]
+- R17: what does Ivy's reply to `task complete` and `task move` carry? Not measured, because it takes a write. [the message uses the title the list already has; the reply only decides whether it worked]
+- R18: does moving or completing one date of a repeating task leave the other dates alone? Only a write can tell. [yes, all actions stay; if the live test says no, only Open in Ivy and Complete]
+
+## New Stories
+
+- Repeating Tasks: a view that lists every repeating task, where picking one shows its coming dates.
+- Open in Ivy with the title or the notes field already being edited.
+- An Undo in the message after an action.
+- Search over notes and finished tasks (the design's Search command).
+- Cancel, Delete, Start Session, Edit, Set Time, Change Interest, Stop Repeating and Begin Day as further actions.
