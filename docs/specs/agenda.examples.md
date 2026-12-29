@@ -58,6 +58,7 @@ Three words the rules share:
 - E1.4: today is marked done and `day show today` still lists `Call the plumber` as incomplete -> not in the Agenda, and there is no Today section.
 - E1.5: `Call the plumber`, on today, completed or canceled -> not in the Agenda.
 - E1.6: today is planning, or going -> `Call the plumber`, open and on today, is in the Agenda in both cases.
+- E1.7: today is marked done and still lists `Call the plumber`, which is planned for 2026-12-30 by now -> in the Agenda, on 2026-12-30.
 
 ### R2: where the tasks come from
 
@@ -69,6 +70,7 @@ Three words the rules share:
 - E2.6: a search returns finished tasks beside open ones -> the finished ones are dropped by R1.
 - E2.7: the same id comes back with two different days, because it was moved while reading -> the `day show` answer wins, then the index, then search.
 - E2.8: reading runs at most 8 calls at a time.
+- E2.9: today is marked done in Ivy right after `status` has answered -> `Call the plumber`, on today, is not in the list.
 
 ### R3: one row per repeating task
 
@@ -97,7 +99,7 @@ Three words the rules share:
 ### R6: the real replies
 
 - E6.1: `interest list --with-tasks` on the real Ivy -> `interests[]`, each with `tasks[]` and `ideas[]`; every task has `id`, `title`, `state`, `supertask`, `day`.
-- E6.2: `day show today` -> `day`, `state`, `items[]`; `status` -> `today`, `dayState`; `task search e` -> `results[]`.
+- E6.2: `day show today` -> `day`, `state`, `items[]`; `status` -> `today`; `task search e` -> `results[]`.
 
 ### R7: sections
 

@@ -25,10 +25,13 @@ export interface FakeTask {
   repeatAfter?: string;
   /** A date of a repeat Ivy only calculates: `day show` lists it, the index and the search do not know it. */
   calculated?: boolean;
+  /** A day that is done and still lists this task, although it went back to Ideas from there. */
+  stillListedOn?: string;
 }
 
 export interface FakeDataset {
   today?: string;
+  /** "planning" when left out. Read afresh for every call, so a test can end today during a reading. */
   dayState?: string;
   access?: "on" | "off";
   interests?: string[];
@@ -93,7 +96,8 @@ function hasWordBeginning(title: string, query: string): boolean {
 }
 
 export function fakeIvy(dataset: FakeDataset): FakeIvy {
-  const { today = "2026-12-29", dayState = "planning" } = dataset;
+  const { today = "2026-12-29" } = dataset;
+  const dayState = () => dataset.dayState ?? "planning";
   const tasks = dataset.tasks ?? [];
   const interests = (dataset.interests ?? []).map((title, index) => ({
     id: madeUpId("a", index + 1),
@@ -137,7 +141,13 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
       answer: () => {
         const always = { appRunning: false, schema: 1, version: "Ivy 2.1.1" };
         if (dataset.access === "off") return { access: "off", ...always };
-        return { access: "on", dayStart: "04:00", dayState, today, ...always };
+        return {
+          access: "on",
+          dayStart: "04:00",
+          dayState: dayState(),
+          today,
+          ...always,
+        };
       },
     },
     changes: {
@@ -187,9 +197,9 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
         return {
           day,
           isToday: day === today,
-          state: day === today ? dayState : "planning",
+          state: day === today ? dayState() : "planning",
           items: tasks
-            .filter((task) => task.day === day)
+            .filter((task) => task.day === day || task.stillListedOn === day)
             .map((task) => item(task, false)),
         };
       },

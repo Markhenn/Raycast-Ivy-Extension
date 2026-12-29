@@ -20,6 +20,10 @@
     "test-fixtures/reads-stdin.sh": [
       "src/lib/ivy.test.ts"
     ],
+    "scripts/agenda-examples.sh": [
+      "src/agenda.test.ts",
+      "src/agenda-real.test.ts"
+    ],
     "package.json": [
       "src/quick-add.test.ts"
     ],

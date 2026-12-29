@@ -4,7 +4,8 @@ import {
   type FakeBehaviour,
   type FakeDataset,
   type FakeIvy,
-  fakeIvy,
+  type FakeTask,
+  fakeIvy as makeFakeIvy,
 } from "../test-fixtures/fake-ivy";
 import {
   type AgendaReading,
@@ -19,7 +20,16 @@ import { run } from "./lib/ivy";
 //
 // Every task, interest and date here is made up.
 
-/** The real adapter with an invented Ivy behind it. Make it once per test: a queue belongs to one `run`. */
+/** Every invented Ivy of the running test. */
+const ivies: FakeIvy[] = [];
+
+function fakeIvy(dataset: FakeDataset): FakeIvy {
+  const ivy = makeFakeIvy(dataset);
+  ivies.push(ivy);
+  return ivy;
+}
+
+/** The real adapter with an invented Ivy behind it. Every call of this makes another `run` function. */
 const connect =
   (ivy: FakeIvy): AgendaRun =>
   (call) =>
@@ -51,8 +61,28 @@ const WEEKDAYS = "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR";
 const FRIDAYS = "FREQ=WEEKLY;BYDAY=FR";
 const MONTHLY = "FREQ=MONTHLY;BYMONTHDAY=1";
 
-afterEach(() => {
+/** Lets go of whatever the running test still holds back. */
+const releases: (() => void)[] = [];
+
+/** For `FakeBehaviour.hold`. Let go after the test at the latest, also when it failed before it came to that. */
+function holdBack(): { hold: Promise<void>; release: () => void } {
+  let release = () => {};
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  releases.push(release);
+  return { hold, release };
+}
+
+afterEach(async () => {
   vi.useRealTimers();
+  // All readings share one queue, so no call of this test may still have a place in it when the next one starts.
+  for (const release of releases.splice(0)) release();
+  const used = ivies.splice(0);
+  await vi.waitFor(
+    () => {
+      for (const ivy of used) expect(ivy.ended()).toBe(ivy.calls.length);
+    },
+    { interval: 1 },
+  );
 });
 
 describe("R1: planned means open, on a day that has not ended", () => {
@@ -121,6 +151,32 @@ describe("R1: planned means open, on a day that has not ended", () => {
         ["Call the plumber", "2026-12-29"],
       ]);
     }
+  });
+
+  it("E1.7: today is marked done and still lists Call the plumber, planned for 2026-12-30 by now -> in the Agenda, on 2026-12-30", async () => {
+    const reading = await readOk({
+      dayState: "done",
+      interests: ["Home"],
+      tasks: [
+        {
+          title: "Call the plumber",
+          day: "2026-12-30",
+          stillListedOn: "2026-12-29",
+        },
+        // Planned for a day nobody asks for: only the index and the searches know the new one.
+        {
+          title: "Renew the passport",
+          day: "2027-05-14",
+          stillListedOn: "2026-12-29",
+          interest: "Home",
+        },
+      ],
+    });
+
+    expect(titleAndDay(reading)).toEqual([
+      ["Call the plumber", "2026-12-30"],
+      ["Renew the passport", "2027-05-14"],
+    ]);
   });
 });
 
@@ -264,6 +320,30 @@ describe("R2: where the tasks come from", () => {
     ]);
   });
 
+  it("E2.7: completed as today while reading, the index still had it open on 2027-05-14 -> the completed copy wins", async () => {
+    // Also when today has ended since: only what an ended day lists as open is out of date.
+    for (const dayState of ["going", "done"]) {
+      const passport: FakeTask = {
+        title: "Renew the passport",
+        day: "2027-05-14",
+        interest: "Money",
+      };
+      const reading = await readOk(
+        { dayState, interests: ["Money"], tasks: [passport] },
+        {
+          "task search 9": {
+            after: () => {
+              passport.day = "2026-12-29";
+              passport.state = "completed";
+            },
+          },
+        },
+      );
+
+      expect(titleAndDay(reading), dayState).toEqual([]);
+    }
+  });
+
   it("E2.8: reading runs at most 8 calls at a time", async () => {
     const ivy = fakeIvy({});
 
@@ -273,23 +353,21 @@ describe("R2: where the tasks come from", () => {
     expect(ivy.mostAtOnce()).toBe(8);
   });
 
-  it("E2.8: Try Again while 7 calls of the failed reading still run -> still at most 8 at a time", async () => {
+  it("E2.8: Try Again, through another run, while 7 calls of the failed reading still run -> still at most 8 at a time", async () => {
     const ivy = fakeIvy({
       tasks: [{ title: "Call the plumber", day: "2026-12-29" }],
     });
-    const agendaRun = connect(ivy);
-    let release = () => {};
-    const hold = new Promise<void>((resolve) => (release = resolve));
+    const { hold, release } = holdBack();
     ivy.on("task search q", { timeOut: true });
     for (const character of "rstuvwx") {
       ivy.on(`task search ${character}`, { hold });
     }
-    const first = await readAgenda(agendaRun);
+    const first = await readAgenda(connect(ivy));
     expect(first.kind).toBe("unreadable");
     expect(ivy.calls.length - ivy.ended()).toBe(7);
 
     ivy.on("task search q", {});
-    const second = readAgenda(agendaRun);
+    const second = readAgenda(connect(ivy));
     // Far enough into the second reading that a queue of its own would show.
     await vi.waitFor(() => expect(ivy.ended()).toBeGreaterThan(25));
     release();
@@ -308,6 +386,31 @@ describe("R2: where the tasks come from", () => {
     // Once it has ended, asking again reads again.
     await readAgenda(agendaRun);
     expect(ivy.calls).toHaveLength(94);
+  });
+
+  it("E2.8: two readings at once through two different run functions -> one reading, 47 calls, at most 8 at a time", async () => {
+    const ivy = fakeIvy({});
+
+    await Promise.all([readAgenda(connect(ivy)), readAgenda(connect(ivy))]);
+
+    expect(ivy.calls).toHaveLength(47);
+    expect(ivy.mostAtOnce()).toBe(8);
+  });
+
+  it("E2.9: today is marked done right after status has answered -> Call the plumber, on today, is not in the list", async () => {
+    const dataset: FakeDataset = {
+      dayState: "going",
+      tasks: [
+        { title: "Call the plumber", day: "2026-12-29" },
+        { title: "Buy stamps", day: "2026-12-30" },
+      ],
+    };
+
+    const reading = await readOk(dataset, {
+      status: { after: () => (dataset.dayState = "done") },
+    });
+
+    expect(titleAndDay(reading)).toEqual([["Buy stamps", "2026-12-30"]]);
   });
 });
 
@@ -332,6 +435,22 @@ describe("R3: one row per repeating task", () => {
     expect(titleAndDay(reading)).toEqual([["Water the plants", "2026-12-29"]]);
   });
 
+  it("E3.1: Water the plants on two days beyond those asked for, the later one first in Ivy's answers -> the earliest date, and the list in date order", async () => {
+    const plants = { title: "Water the plants", repeat: WEEKDAYS };
+    const reading = await readOk({
+      tasks: [
+        { ...plants, day: "2027-04-01" },
+        { ...plants, day: "2027-03-01" },
+        { title: "Renew the passport", day: "2027-02-01" },
+      ],
+    });
+
+    expect(titleAndDay(reading)).toEqual([
+      ["Renew the passport", "2027-02-01"],
+      ["Water the plants", "2027-03-01"],
+    ]);
+  });
+
   it("E3.2: Stretch every Friday in Health and in Garden -> two rows; the interest differs", async () => {
     const reading = await readOk({
       interests: ["Health", "Garden"],
@@ -347,6 +466,28 @@ describe("R3: one row per repeating task", () => {
       "Health",
       "Garden",
     ]);
+  });
+
+  it("E3.2: Stretch four times in Health, each with another repeat rule -> four rows; the rule differs", async () => {
+    const rules = [
+      { repeat: FRIDAYS },
+      { repeat: "FREQ=MONTHLY;BYMONTHDAY=8" },
+      { repeatAfter: "3w" },
+      { repeatAfter: "2w" },
+    ];
+    const reading = await readOk({
+      interests: ["Health"],
+      tasks: rules.map((rule) => ({
+        title: "Stretch",
+        day: "2027-01-08",
+        interest: "Health",
+        ...rule,
+      })),
+    });
+
+    expect(
+      reading.tasks.map(({ repeat, repeatAfter }) => repeat ?? repeatAfter),
+    ).toEqual([FRIDAYS, "FREQ=MONTHLY;BYMONTHDAY=8", "3w", "2w"]);
   });
 
   it("E3.3: Pay the rent, calculated for 2027-01-01 and stored for 2027-02-01 -> one row, on 2027-01-01, even though it is look-only", async () => {
@@ -424,6 +565,23 @@ describe("R4: which rows are look-only", () => {
     expect(lookOnly(reading)).toEqual([["Stretch", "2027-01-01", true]]);
   });
 
+  it("E4.1: Water the plants, calculated for 2026-12-31, the day after tomorrow -> look-only; the first day that can be", async () => {
+    const reading = await readOk({
+      tasks: [
+        {
+          title: "Water the plants",
+          day: "2026-12-31",
+          repeat: WEEKDAYS,
+          calculated: true,
+        },
+      ],
+    });
+
+    expect(lookOnly(reading)).toEqual([
+      ["Water the plants", "2026-12-31", true],
+    ]);
+  });
+
   it("E4.2: Water the plants, calculated for 2026-12-29 or 2026-12-30 -> not look-only", async () => {
     for (const day of ["2026-12-29", "2026-12-30"]) {
       const reading = await readOk({
@@ -468,6 +626,18 @@ describe("R4: which rows are look-only", () => {
     ]);
   });
 
+  it("E4.3: Review the budget, monthly, stored for 2027-01-01, no interest, so only a search knows it -> not look-only", async () => {
+    const reading = await readOk({
+      tasks: [
+        { title: "Review the budget", day: "2027-01-01", repeat: MONTHLY },
+      ],
+    });
+
+    expect(lookOnly(reading)).toEqual([
+      ["Review the budget", "2027-01-01", false],
+    ]);
+  });
+
   it("E4.4: ✈️, not repeating, no interest, on 2027-01-02, found only by day show -> not look-only", async () => {
     const reading = await readOk({
       tasks: [{ title: "✈️", day: "2027-01-02" }],
@@ -488,8 +658,7 @@ describe("R5: all or nothing", () => {
     const ivy = fakeIvy({
       tasks: [{ title: "Call the plumber", day: "2026-12-29" }],
     });
-    let giveUp = () => {};
-    const hold = new Promise<void>((resolve) => (giveUp = resolve));
+    const { hold, release: giveUp } = holdBack();
     ivy.on("task search q", { hold, timeOut: true });
 
     const reading = readAgenda(connect(ivy));
@@ -535,7 +704,6 @@ describe("R5: all or nothing", () => {
   const cases: [string, string, FakeBehaviour["edit"]][] = [
     ["status, no today", "status", (d) => delete d.today],
     ["status, no such day", "status", (d) => (d.today = "2026-02-30")],
-    ["status, unknown dayState", "status", (d) => (d.dayState = "paused")],
     ["changes, no token", "changes", (d) => delete d.token],
     ["index, no list", INDEX, (d) => delete d.interests],
     ["index, no tasks", INDEX, (d) => delete d.interests[0].tasks],
@@ -556,9 +724,12 @@ describe("R5: all or nothing", () => {
     ["search, not a task", "task search r", (d) => (d.results[0] = null)],
     ["day, no list", "day show 2027-01-01", (d) => delete d.items],
     ["day, other day", "day show 2027-01-01", (d) => (d.day = "2027-01-02")],
+    ["today, no state", "day show 2026-12-29", (d) => delete d.state],
+    ["today, new state", "day show 2026-12-29", (d) => (d.state = "paused")],
     ["day, no id", "day show 2027-01-01", (d) => delete d.items[0].id],
     ["day, no title", "day show 2027-01-01", (d) => delete d.items[0].title],
     ["day, no state", "day show 2027-01-01", (d) => delete d.items[0].state],
+    ["day, item's day", "day show 2027-01-01", (d) => (d.items[0].day = 7)],
     ...["supertask", "notes", "time", "repeat", "repeatAfter", "interest"].map(
       (field): (typeof cases)[number] => [
         `search, ${field} is a number`,
