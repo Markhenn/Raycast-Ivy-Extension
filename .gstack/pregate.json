@@ -39,7 +39,12 @@
     ],
     "tsconfig.json": [],
     "vitest.config.mts": [],
-    "vitest.live.config.mts": [],
+    "vitest.live.config.mts": [
+      "src/agenda-live-steps.test.ts"
+    ],
+    "vitest.live-agenda.config.mts": [
+      "src/agenda-live-steps.test.ts"
+    ],
     "eslint.config.js": [],
     "package-lock.json": []
   }

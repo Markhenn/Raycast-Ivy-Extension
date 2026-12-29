@@ -8,6 +8,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.live.test.ts"],
+    // It uses up tasks Mark has to make first, so it runs only on purpose: `npm run test:live-agenda`.
+    exclude: ["**/node_modules/**", "src/agenda.live.test.ts"],
     // One Ivy at a time: these tests share one real database, so a parallel run could see another
     // test's item.
     fileParallelism: false,

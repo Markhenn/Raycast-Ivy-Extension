@@ -8,9 +8,10 @@ import type { IvyCall } from "../src/lib/ivy";
  *
  * What keeps a real task safe (R22 of docs/specs/agenda.examples.md):
  * - `change` is the only way to complete, move or delete, and `add` the only way to add. Nothing else gets past `read`.
- * - `change` takes one complete id and the title it was read with, reads the task again, and refuses unless the title is
- *   still that one and starts with `[TEST]`.
- * - After a refusal, or a change whose outcome is unknown, nothing is changed any more, except to clean up.
+ * - `change` takes one item as it was read, reads it again, and refuses unless it is still the same, on the same day, and
+ *   its title starts with `[TEST]`.
+ * - One rule for everything else: when anything is not as expected, nothing is changed any more, except to clean up. `step`
+ *   sees to that. The one exception is `IvySaidNo`: Ivy refused, and reading again showed that nothing has changed.
  *
  * Nothing here prints or throws a title that does not start with `[TEST]`, nor anything Ivy wrote: its messages can
  * quote titles. Codes, field names, days, repeat rules and times of `[TEST]` tasks only.
@@ -38,12 +39,6 @@ const READS = [
 const COMPLETE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** What a task was when it was read: whoever wants it changed has to say both. */
-export interface Named {
-  id: string;
-  title: string;
-}
-
 export type Change =
   | { kind: "complete"; on?: "today" | "yesterday" }
   | { kind: "move"; to: string }
@@ -54,13 +49,15 @@ type Changed =
   | { accepted: false; code: string };
 
 /** One `[TEST]` item of a reply, with what the Agenda reads of it. */
-interface Item extends Named {
+export interface Item {
+  id: string;
+  title: string;
   state: string;
   day?: string;
   repeat?: string;
   time?: string;
   interestId?: string;
-  /** Everything but id and day, to tell whether a date is still what it was. */
+  /** Everything but id and day: state, rule, time and the rest, to tell whether a date is still what it was. */
   facts: string;
 }
 
@@ -75,12 +72,18 @@ interface Series {
   title: string;
   today: string;
   before: Snapshot;
-  dateOn: (day: string) => Item;
+  /** One for each day the Agenda reads, from today on. */
+  dates: Item[];
+}
+
+/** Where a change has to leave an item. Without a day it is in Ideas. */
+interface Goal {
+  day?: string;
+  state: "incomplete" | "completed";
 }
 
 /** What Ivy shows of one item after it was moved. `undefined`: not there. */
 export interface Shown {
-  id: string;
   sameId: boolean;
   taskShow?: Item;
   dayShow?: Item;
@@ -90,7 +93,7 @@ export interface Shown {
 }
 
 export interface OthersKept {
-  /** Days on which another date of the series is not what it was. */
+  /** Days, or `Ideas`, where another item with the title is not what it was. */
   changedDays: string[];
   /** The day the date left lists an open one again. */
   cameBack: boolean;
@@ -98,12 +101,21 @@ export interface OthersKept {
   newIds: boolean;
 }
 
-interface MovedDate {
+/** A date of a series that was changed: as it was, and as Ivy shows it now. */
+interface ChangedDate {
   series: Series;
   original: Item;
-  id: string;
-  /** Without a day it is in Ideas. */
-  day?: string;
+  now: Item;
+}
+
+/** Ivy refused a change, and everything is as it was before. The one failure after which the other steps go on. */
+class IvySaidNo extends Error {
+  constructor(
+    what: string,
+    readonly code: string,
+  ) {
+    super(`${what}: Ivy refused it with "${code}", and nothing changed`);
+  }
 }
 
 type RecordLike = Record<string, unknown>;
@@ -153,6 +165,54 @@ function itemOf(value: RecordLike, day?: string): Item {
 }
 
 const isOpen = (item: Item) => item.state === "incomplete";
+const placeOf = (item: Item) => item.day ?? "Ideas";
+
+/** Every item of a snapshot once. One that `day show`, search and index show differently stays in as several. */
+function entriesOf({ days, search, index }: Snapshot): Item[] {
+  const all = [...days.values(), search, index].flat();
+  const key = (item: Item) => [item.id, placeOf(item), item.facts].join();
+  return [...new Map(all.map((item) => [key(item), item])).values()];
+}
+
+/** What is different apart from the one item that was `original` before and is `now` after. Order does not count. */
+function compare(
+  before: Snapshot,
+  after: Snapshot,
+  original?: Item,
+  now?: Item,
+): OthersKept {
+  const without = (snapshot: Snapshot, out?: Item) =>
+    entriesOf(snapshot).filter(
+      (item) =>
+        !(item.id === out?.id && item.day === out.day) ||
+        item.state !== out.state,
+    );
+  const was = without(before, original);
+  const is = without(after, now);
+  const result: OthersKept = {
+    changedDays: [],
+    cameBack: false,
+    newIds: false,
+  };
+  for (const place of new Set([...was, ...is].map(placeOf))) {
+    const at = (items: Item[]) => items.filter((i) => placeOf(i) === place);
+    const same = (field: "facts" | "id") => {
+      const sorted = (items: Item[]) =>
+        at(items)
+          .map((i) => i[field])
+          .sort();
+      return sorted(was).join() === sorted(is).join();
+    };
+    const left = original !== undefined && place === placeOf(original);
+    if (same("facts")) result.newIds ||= !same("id");
+    // The day the date left is told apart: an open one there again is a new date, not a changed one.
+    else if (left && at(was).length === 0 && at(is).every(isOpen)) {
+      result.cameBack = true;
+    } else result.changedDays.push(place);
+  }
+  result.changedDays.sort();
+  return result;
+}
 
 /** The names of a reply's fields, e.g. `moved[].id`. Never a value, and no key that could be one. */
 function fieldsOf(value: unknown, path = ""): string[] {
@@ -187,14 +247,16 @@ const wordsFor = (shown: Shown) =>
     `Agenda: ${shown.agenda}`,
   ].join("; ");
 
-function othersInWords(others: OthersKept): string {
+function othersInWords(others: OthersKept, { days }: Snapshot): string {
   const { changedDays, cameBack, newIds } = others;
+  const read = [...days.keys()];
   return [
     changedDays.length === 0
       ? "all other dates stayed as they were"
       : `OTHER DATES CHANGED on ${changedDays.join(", ")}`,
     ...(newIds ? ["some of them have another id now"] : []),
     ...(cameBack ? ["the day it left has an open one again"] : []),
+    `compared: every day from ${read[0]} to ${read.at(-1)}, beyond them and in Ideas only what search and index show`,
   ].join("; ");
 }
 
@@ -210,11 +272,12 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
   const ownPrefix = `${OWN_PREFIX}${runName}-`;
   /** What this run has added and not yet deleted: id to title. */
   const made = new Map<string, string>();
+  /** Titles Ivy was asked to add and has not given an id for. */
+  const unconfirmed = new Set<string>();
   /** Why nothing may be changed any more. */
   let stopped: string | undefined;
   let running: Promise<unknown> | undefined;
-  let moved: MovedDate | undefined;
-  let inIdeas: MovedDate | undefined;
+  const changedDates = new Map<RepeatNumber, ChangedDate>();
 
   // ---- calling Ivy ----
 
@@ -258,12 +321,12 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
       };
     }
     if (result.kind === "error") return { accepted: false, code: result.code };
-    stopped ??= `the outcome of "${sub.slice(0, 2).join(" ")}" is unknown (${result.kind})`;
-    throw new Error(`stopped: ${stopped}`);
+    throw new Error(
+      `the outcome of "${sub.slice(0, 2).join(" ")}" is unknown (${result.kind})`,
+    );
   }
 
   function refuse(why: string): never {
-    stopped ??= `the test refused a change: ${why}`;
     throw new Error(`refused: ${why}`);
   }
 
@@ -271,7 +334,7 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
    * The only way to change a task that exists. Between its own reading and the change lie some hundredths of a second;
    * Ivy has no way to do both in one.
    */
-  async function change(task: Named, what: Change): Promise<Changed> {
+  async function change(task: Item, what: Change): Promise<Changed> {
     if (stopped && what.kind !== "delete") {
       throw new Error(`nothing is changed any more: ${stopped}`);
     }
@@ -283,6 +346,11 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
       refuse(`the title of the task does not start with ${TEST_PREFIX}`);
     }
     if (now.title !== task.title) refuse("the task was renamed meanwhile");
+    // To delete, `made` is enough: the test has changed the task itself since it added it.
+    const same = now.day === task.day && now.facts === task.facts;
+    if (!same && what.kind !== "delete") {
+      refuse("its day, state, rule or time is not what it was when chosen");
+    }
     switch (what.kind) {
       case "complete": {
         const on = what.on ? [`--on=${what.on}`] : [];
@@ -303,23 +371,29 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
   async function add(name: string, day: string): Promise<Item> {
     if (stopped) throw new Error(`nothing is changed any more: ${stopped}`);
     const title = `${ownPrefix}${name}`;
+    unconfirmed.add(title);
     const added = await write(["task", "add", `--on=${day}`], title);
     if (!added.accepted) {
-      throw new Error(`Ivy refused to add "${title}": ${added.code}`);
+      if ((await searchFor(title)).length > 0) {
+        throw new Error(`Ivy answered "${added.code}", but added "${title}"`);
+      }
+      unconfirmed.delete(title);
+      throw new IvySaidNo(`"task add" of "${title}"`, added.code);
     }
     // The reply of `task add` is not measured, so the task is looked for in every list of it.
     const lists = Object.values(recordOf(added.data, "data")).filter((value) =>
       Array.isArray(value),
     );
-    const item = (lists.flat() as RecordLike[]).find(
-      (each) => each?.title === title && COMPLETE_ID.test(String(each.id)),
-    );
-    if (!item) {
-      stopped ??= `Ivy did not say which id "${title}" got`;
-      throw new Error(`stopped: ${stopped}`);
+    const ids = (lists.flat() as RecordLike[])
+      .filter((each) => each?.title === title)
+      .map((each) => String(each.id));
+    const [id] = ids;
+    if (new Set(ids).size !== 1 || !COMPLETE_ID.test(id)) {
+      throw new Error(`Ivy did not say clearly which id "${title}" got`);
     }
-    made.set(String(item.id), title);
-    const now = await show(String(item.id));
+    made.set(id, title);
+    unconfirmed.delete(title);
+    const now = await show(id);
     if (now?.title !== title || now.day !== day || !isOpen(now)) {
       throw new Error(`"${title}" is not in Ivy the way it was added`);
     }
@@ -354,10 +428,11 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
       .map((each) => itemOf(each));
   }
 
-  /** Everything with this exact title: the days the Agenda reads, at most 8 at a time, then search and index. */
+  /** Everything with this exact title: yesterday and the days the Agenda reads, 8 at a time, then search and index. */
   async function look(title: string, today: string): Promise<Snapshot> {
     const wanted: string[] = [];
-    for (let day = today; day <= lastDayShown(today); day = addDays(day, 1)) {
+    const last = lastDayShown(today);
+    for (let day = addDays(today, -1); day <= last; day = addDays(day, 1)) {
       wanted.push(day);
     }
     const days = new Map<string, Item[]>();
@@ -382,9 +457,9 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
   }
 
   /**
-   * One of Mark's four, only when every day has exactly one open date with that title and all of them are alike.
-   * Anything else means a second series, or one an earlier run has used. An old date that went back to Ideas or stayed
-   * on an ended day is no series and is left alone.
+   * One of Mark's four, only when every day from today on has exactly one date with that title, open, and all of them
+   * are alike. Anything else means a second series, or one an earlier run has used. An old date that went back to Ideas
+   * or stayed on an ended day is no series and is left alone.
    */
   async function takeSeries(number: RepeatNumber): Promise<Series> {
     const title = repeatTitle(number);
@@ -393,112 +468,126 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
     };
     const { today } = await todayInIvy();
     const before = await look(title, today);
-    const open = [...before.days].map(
-      ([day, items]) => [day, items.filter(isOpen)] as const,
-    );
-    if (open.every(([, items]) => items.length === 0)) {
-      stop(
-        "there is no such task on any day. Make it in Ivy, repeating every day from today.",
-      );
+    // "Ideas" sorts after every day, so what is in Ideas counts here too.
+    const all = entriesOf(before).filter((item) => placeOf(item) >= today);
+    const last = lastDayShown(today);
+    const dates: Item[] = [];
+    for (let day = today; day <= last; day = addDays(day, 1)) {
+      const here = all.filter((item) => item.day === day);
+      if (here.length !== 1 || !isOpen(here[0])) {
+        stop(
+          `it needs exactly one open date on every day from today, and nothing else. ${day} has ${here.length}, ${here.filter(isOpen).length} of them open. It is missing, there are two series, or an earlier run has used it.`,
+        );
+      }
+      dates.push(here[0]);
     }
-    const twice = open.find(([, items]) => items.length > 1);
-    if (twice) {
-      stop(
-        `${twice[0]} has more than one open task with this title. Either there are two series, or an earlier run moved a date there.`,
-      );
+    if (all.some((item) => item.day !== undefined && item.day > last)) {
+      stop(`there is another task with this title after ${last}.`);
     }
-    const none = open.find(([, items]) => items.length === 0);
-    if (none) {
-      stop(
-        `${none[0]} has no open date of it. It does not repeat every day from today, or an earlier run has used it.`,
-      );
+    if (new Set(all.map((item) => item.id)).size < all.length) {
+      stop("Ivy shows one id in two places.");
     }
-    const dates = open.map(([, items]) => items[0]);
     if (dates.some((date) => date.repeat !== DAILY)) {
       stop("it does not repeat every day.");
     }
     if (new Set(dates.map((date) => date.facts)).size > 1) {
       stop("its dates are not all alike, so they may belong to two series.");
     }
-    const last = lastDayShown(today);
-    const { search, index } = before;
-    if ([...search, ...index].some((i) => isOpen(i) && (i.day ?? "") > last)) {
-      stop(`there is another open task with this title after ${last}.`);
-    }
-    return {
-      title,
-      today,
-      before,
-      dateOn: (day) => dates[open.findIndex(([each]) => each === day)],
-    };
+    return { title, today, before, dates };
   }
 
-  function compare(
-    { before }: Series,
+  /**
+   * The item a change was made to, only where and in the state the change should have put it. Under its old id, or, when
+   * that one is not there, as the one item there that was nowhere before.
+   */
+  async function landed(
+    before: Snapshot,
     after: Snapshot,
-    changedIds: string[],
-    left: string,
-  ): OthersKept {
-    const changedDays: string[] = [];
-    let cameBack = false;
-    let newIds = false;
-    const others = (items: Item[] = []) =>
-      items.filter((item) => !changedIds.includes(item.id));
-    for (const [day, items] of before.days) {
-      const was = others(items);
-      const is = others(after.days.get(day));
-      const facts = (list: Item[]) => list.map((item) => item.facts).join();
-      const ids = (list: Item[]) => list.map((item) => item.id).join();
-      // The day the date left is told apart: an open one there again is a new date, not a changed one.
-      if (day === left && was.length === 0) cameBack = is.some(isOpen);
-      else if (facts(was) !== facts(is)) changedDays.push(day);
-      else if (ids(was) !== ids(is)) newIds = true;
-    }
-    return { changedDays, cameBack, newIds };
-  }
-
-  /** The date that was changed, also when Ivy gave it another id: then the one new item where it had to go. */
-  async function findAgain(
-    { before }: Series,
-    after: Snapshot,
-    id: string,
-    day?: string,
-  ): Promise<string> {
-    if (await show(id)) return id;
-    const known = new Set(
-      [...before.days.values(), before.search, before.index]
-        .flat()
-        .map((item) => item.id),
-    );
-    const there = [...after.days.values(), after.search, after.index]
-      .flat()
-      .filter((item) => item.day === day && !known.has(item.id));
-    const ids = [...new Set(there.map((item) => item.id))];
-    if (ids.length !== 1) {
+    original: Item,
+    goal: Goal,
+  ): Promise<Item> {
+    const isThere = (item?: Item) =>
+      item?.day === goal.day && item?.state === goal.state;
+    const known = new Set(entriesOf(before).map((item) => item.id));
+    const there = entriesOf(after).filter(isThere);
+    const fresh = there.filter((item) => !known.has(item.id));
+    const found =
+      there.find((item) => item.id === original.id) ??
+      (fresh.length === 1 ? fresh[0] : undefined);
+    const now = await show(found?.id ?? original.id);
+    if (!found || !now || !isThere(now)) {
       throw new Error(
-        "stopped: Ivy no longer knows the date by its id, and which one it is now can't be told",
+        `it is not where it should be, ${goal.state} ${goal.day ? `on ${goal.day}` : "in Ideas"}: ${inWords(now)}`,
       );
     }
-    return ids[0];
+    return now;
   }
 
-  async function lookAt(date: MovedDate, after: Snapshot): Promise<Shown> {
-    const withId = (items: Item[] = []) =>
-      items.find((item) => item.id === date.id);
+  /**
+   * Makes one change, writes down Ivy's answer before anything else can fail, reads everything with that title again and
+   * says what became of it. Throws unless the item is where it should be and nothing else has changed.
+   */
+  async function carryOut(
+    what: string,
+    { title, today, before }: Omit<Series, "dates">,
+    original: Item,
+    how: Change,
+    goal: Goal,
+    changed: (now: Item) => void = () => undefined,
+  ) {
+    if ((await todayInIvy()).today !== today) {
+      throw new Error(`${what}: Ivy's day has turned meanwhile`);
+    }
+    const answer = await change(original, how);
+    say(
+      `${what}: ${answer.accepted ? `Ivy accepted it. Reply: ${answer.fields.join(", ")}` : `Ivy answered "${answer.code}"`}.`,
+    );
+    const after = await look(title, today);
+    if (!answer.accepted) {
+      const { changedDays, newIds } = compare(before, after);
+      if (changedDays.length > 0 || newIds) {
+        throw new Error(`${what}: "${answer.code}", yet something has changed`);
+      }
+      say(`${what}: REFUSED with "${answer.code}", nothing changed.`);
+      throw new IvySaidNo(what, answer.code);
+    }
+    const now = await landed(before, after, original, goal).catch((failure) => {
+      say(`${what}: ${failure.message}.`);
+      throw failure;
+    });
+    changed(now);
+    const others = compare(before, after, original, now);
+    say(
+      `${what}: now ${inWords(now)}${now.id === original.id ? "" : ", under another id"}; ${othersInWords(others, after)}.`,
+    );
+    if (others.changedDays.length > 0 || others.cameBack) {
+      throw new Error(`${what}: it changed more than the one date`);
+    }
+    return { ...others, now, after, fields: answer.fields };
+  }
+
+  async function lookAt(
+    { series, original, now }: ChangedDate,
+    after: Snapshot,
+  ): Promise<Shown> {
+    const withId = (items: Item[]) => items.find((item) => item.id === now.id);
     const reading = await readAgenda(readOnly);
     if (reading.kind !== "ok") {
       throw new Error(`the Agenda could not be read: ${reading.kind}`);
     }
-    const rows = reading.tasks.filter((t) => t.title === date.series.title);
+    const taskShow = await show(now.id);
+    if (taskShow?.day !== now.day || taskShow?.facts !== now.facts) {
+      throw new Error("the date is no longer what this run made of it");
+    }
+    const rows = reading.tasks.filter((task) => task.title === series.title);
     const listed = withId([...after.days.values()].flat());
     return {
-      id: date.id,
-      sameId: date.id === date.original.id,
-      taskShow: await show(date.id),
+      sameId: now.id === original.id,
+      taskShow,
       dayShow: listed,
       index: withId(after.index),
       search: withId(after.search),
-      agenda: rows.some((row) => row.id === date.id)
+      agenda: rows.some((row) => row.id === now.id)
         ? "own row"
         : listed && isOpen(listed)
           ? "hidden behind its series"
@@ -508,26 +597,26 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
 
   // ---- the steps ----
 
-  /** One step at a time: one that ran into its time limit may still be running. */
+  /**
+   * The one rule: whatever goes wrong in a step, nothing is changed any more, unless Ivy just said no. And one step at a
+   * time: one that ran into its time limit may still be running.
+   */
   function step<Given extends unknown[], Result>(
     work: (...given: Given) => Promise<Result>,
   ) {
     return async (...given: Given): Promise<Result> => {
-      if (running) throw new Error("the step before this one has not ended");
-      const mine = work(...given);
-      running = mine;
       try {
-        return await mine;
-      } finally {
-        running = undefined;
+        if (running) throw new Error("the step before this one has not ended");
+        const mine = work(...given);
+        running = mine.finally(() => (running = undefined));
+        return (await running) as Result;
+      } catch (failure) {
+        if (!(failure instanceof IvySaidNo)) {
+          stopped ??= (failure as Error).message;
+        }
+        throw failure;
       }
     };
-  }
-
-  function accepted(what: string, result: Changed) {
-    if (result.accepted) return result;
-    say(`${what}: Ivy REFUSED it with "${result.code}".`);
-    throw new Error(`${what}: Ivy refused it with "${result.code}"`);
   }
 
   /** R15: a one-off task, completed with `--on`. */
@@ -538,26 +627,21 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
       const asked = on === "today" ? today : addDays(today, -1);
       const name = `${where === "today" ? "today" : "later"}-on-${on}`;
       const task = await add(name, start);
-      const result = await change(task, { kind: "complete", on });
-      const now = await show(task.id);
-      const listedOn: string[] = [];
-      for (const day of new Set([asked, today, start])) {
-        if ((await itemsOn(day, task.title)).length > 0) listedOn.push(day);
+      const before = await look(task.title, today);
+      const what = `R15: a task on ${where}, "task complete --on=${on}", today is ${dayState} (${version})`;
+      try {
+        const { now } = await carryOut(
+          what,
+          { title: task.title, today, before },
+          task,
+          { kind: "complete", on },
+          { day: asked, state: "completed" },
+        );
+        return { answer: "recorded" as const, dayState, day: now.day };
+      } catch (failure) {
+        if (!(failure instanceof IvySaidNo)) throw failure;
+        return { answer: "refused" as const, dayState, code: failure.code };
       }
-      const recorded =
-        result.accepted && now?.state === "completed" && now.day === asked;
-      const unchanged =
-        !result.accepted && now?.facts === task.facts && now.day === start;
-      const answer = recorded
-        ? ("recorded" as const)
-        : unchanged
-          ? ("refused" as const)
-          : ("something else" as const);
-      const code = result.accepted ? undefined : result.code;
-      say(
-        `R15: a task on ${where}, "task complete --on=${on}", today is ${dayState} (${version}): ${answer}${code ? ` with "${code}"` : ""}. The task is now ${inWords(now)}; listed on ${listedOn.join(" and ") || "none of the days looked at"}.${result.accepted ? ` Reply: ${result.fields.join(", ")}.` : ""}`,
-      );
-      return { answer, code, dayState, state: now?.state, day: now?.day };
     },
   );
 
@@ -565,99 +649,89 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
   const replies = step(async () => {
     const { today } = await todayInIvy();
     const task = await add("replies", addDays(today, 1));
-    const to = addDays(today, 3);
-    const move = accepted(
+    const { title } = task;
+    const day = addDays(today, 3);
+    const move = await carryOut(
       'R17: "task move"',
-      await change(task, { kind: "move", to }),
+      { title, today, before: await look(title, today) },
+      task,
+      { kind: "move", to: day },
+      { day, state: "incomplete" },
     );
-    say(`R17: the reply to "task move" carries: ${move.fields.join(", ")}.`);
-    const afterMove = await show(task.id);
-    const complete = accepted(
+    const complete = await carryOut(
       'R17: "task complete"',
-      await change(task, { kind: "complete" }),
+      { title, today, before: move.after },
+      move.now,
+      { kind: "complete" },
+      { day, state: "completed" },
     );
-    say(
-      `R17: the reply to "task complete" carries: ${complete.fields.join(", ")}.`,
-    );
-    const afterComplete = await show(task.id);
-    return {
-      moveFields: move.fields,
-      completeFields: complete.fields,
-      movedTo: afterMove?.day,
-      wanted: to,
-      state: afterComplete?.state,
-    };
+    return { moveFields: move.fields, completeFields: complete.fields };
   });
 
   /** Whether all four are there as they have to be. Changes nothing. */
   const checkRepeats = step(async () => {
     for (const number of REPEATS) {
-      const { title, today, dateOn } = await takeSeries(number);
-      const { interestId, time } = dateOn(today);
+      const { title, dates } = await takeSeries(number);
+      const { interestId, time } = dates[0];
       say(
         `Ready: "${title}", every day, ${interestId ? "with an interest" : "WITHOUT an interest, so the index can't show it"}, ${time ? `at ${time}` : "WITHOUT a time, so whether a date keeps its time stays open"}.`,
       );
     }
   });
 
-  /** R18: completes one date of a series. */
-  async function completeDate(
+  /** R18: one change to today's or tomorrow's date of a series. Ivy does not know the ids of later ones. */
+  const changeDate = (
     number: RepeatNumber,
-    offset: 0 | 1,
-    on?: "today",
-  ) {
-    const series = await takeSeries(number);
-    const day = addDays(series.today, offset);
-    const date = series.dateOn(day);
-    const what = `R18: "${series.title}", ${offset === 0 ? "today's" : "tomorrow's"} date completed${on ? " as today" : ""}`;
-    const result = accepted(what, await change(date, { kind: "complete", on }));
-    const after = await look(series.title, series.today);
-    const id = await findAgain(series, after, date.id, series.today);
-    const now = await show(id);
-    const others = compare(series, after, [date.id, id], day);
-    say(
-      `${what}: ${othersInWords(others)}. The date is now ${inWords(now)}. Reply: ${result.fields.join(", ")}.`,
-    );
-    return { ...others, today: series.today, state: now?.state, day: now?.day };
-  }
-  const completeToday = step(() => completeDate(1, 0));
-  const completeLaterDate = step(() => completeDate(4, 1, "today"));
-
-  /** R18: takes tomorrow's date of a series somewhere else. */
-  async function takeAway(number: RepeatNumber, to: "ideas" | "another day") {
-    const series = await takeSeries(number);
-    const left = addDays(series.today, 1);
-    const original = series.dateOn(left);
-    const day =
-      to === "ideas" ? undefined : addDays(series.today, DAYS_TO_MOVE);
-    const what = `R18: "${series.title}", tomorrow's date moved to ${day ?? "Ideas"}`;
-    const result = accepted(
-      what,
-      await change(original, { kind: "move", to: day ?? "ideas" }),
-    );
-    const after = await look(series.title, series.today);
-    const id = await findAgain(series, after, original.id, day);
-    const others = compare(series, after, [original.id, id], left);
-    const now = await show(id);
-    say(
-      `${what}: ${othersInWords(others)}. The date is now ${inWords(now)}. Reply: ${result.fields.join(", ")}.`,
-    );
-    const date: MovedDate = { series, original, id, day };
-    return { date, result: { ...others, day: now?.day, wanted: day } };
-  }
-  const moveDate = step(async () => {
-    const { date, result } = await takeAway(2, "another day");
-    moved = date;
-    return result;
-  });
-  const sendDateToIdeas = step(async () => {
-    const { date, result } = await takeAway(3, "ideas");
-    inIdeas = date;
-    return result;
-  });
+    date: "today's" | "tomorrow's",
+    does: string,
+    how: (today: string) => Change,
+    goal: (today: string) => Goal,
+  ) =>
+    step(async () => {
+      const series = await takeSeries(number);
+      const original = series.dates[date === "today's" ? 0 : 1];
+      return carryOut(
+        `R18: "${series.title}", ${date} date ${does}`,
+        series,
+        original,
+        how(series.today),
+        goal(series.today),
+        (now) => changedDates.set(number, { series, original, now }),
+      );
+    });
+  const targetDay = (today: string) => addDays(today, DAYS_TO_MOVE);
+  const completeToday = changeDate(
+    1,
+    "today's",
+    "completed",
+    () => ({ kind: "complete" }),
+    (today) => ({ day: today, state: "completed" }),
+  );
+  const moveDate = changeDate(
+    2,
+    "tomorrow's",
+    `moved ${DAYS_TO_MOVE} days from today`,
+    (today) => ({ kind: "move", to: targetDay(today) }),
+    (today) => ({ day: targetDay(today), state: "incomplete" }),
+  );
+  const sendDateToIdeas = changeDate(
+    3,
+    "tomorrow's",
+    "moved to Ideas",
+    () => ({ kind: "move", to: "ideas" }),
+    () => ({ state: "incomplete" }),
+  );
+  const completeLaterDate = changeDate(
+    4,
+    "tomorrow's",
+    "completed as today",
+    () => ({ kind: "complete", on: "today" }),
+    (today) => ({ day: today, state: "completed" }),
+  );
 
   /** R3: how Ivy and the Agenda show the date `moveDate` has moved. Changes nothing. */
   const lookAtMovedDate = step(async () => {
+    const moved = changedDates.get(2);
     if (!moved) {
       throw new Error("no date was moved in this run, so there is none to see");
     }
@@ -671,35 +745,30 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
 
   /** R3: the same for the date `sendDateToIdeas` has sent away, there and after it is planned again. */
   const planDateAgain = step(async () => {
-    if (!inIdeas) {
-      throw new Error("no date was sent to Ideas in this run");
-    }
-    const { series, original } = inIdeas;
+    const inIdeas = changedDates.get(3);
+    if (!inIdeas) throw new Error("no date was sent to Ideas in this run");
+    const { series, original, now } = inIdeas;
     const { title, today } = series;
-    const asIdea = await lookAt(inIdeas, await look(title, today));
+    const before = await look(title, today);
+    const asIdea = await lookAt(inIdeas, before);
     say(
       `R3: the date of "${title}" in Ideas (before: ${inWords(original)}): ${wordsFor(asIdea)}.`,
     );
-    const day = addDays(today, DAYS_TO_MOVE);
-    const what = `R3: "${title}", the date planned again on ${day}`;
-    const from = inIdeas.id;
-    accepted(
-      what,
-      await change({ id: from, title }, { kind: "move", to: day }),
+    if (!asIdea.sameId) {
+      throw new Error("the date in Ideas has another id, so it is left there");
+    }
+    const day = targetDay(today);
+    // `change` refuses unless this very item is still open and without a day, as `landed` has found it.
+    const planned = await carryOut(
+      `R3: "${title}", the date in Ideas planned on ${day}`,
+      { title, today, before },
+      now,
+      { kind: "move", to: day },
+      { day, state: "incomplete" },
     );
-    const after = await look(title, today);
-    const id = await findAgain(series, after, from, day);
-    const again = await lookAt({ ...inIdeas, id, day }, after);
-    const others = compare(
-      series,
-      after,
-      [original.id, from, id],
-      addDays(today, 1),
-    );
-    say(
-      `${what}: ${wordsFor(again)}. In the series: ${othersInWords(others)}.`,
-    );
-    return { asIdea, again, wanted: day, ...others };
+    const again = await lookAt({ ...inIdeas, now: planned.now }, planned.after);
+    say(`R3: the date of "${title}" planned again: ${wordsFor(again)}.`);
+    return { ...planned, asIdea, again };
   });
 
   /**
@@ -709,15 +778,22 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
   async function cleanUp(): Promise<void> {
     stopped ??= "the clean-up has begun";
     await running?.catch(() => undefined);
-    const left: string[] = [];
+    const left = [...unconfirmed].map(
+      (title) => `possibly "${title}", which Ivy never confirmed adding`,
+    );
+    const generated = [...made.values(), ...unconfirmed];
     const inHistory: string[] = [];
-    const name = (task: Named) => `"${task.title}" (${task.id})`;
+    const name = (task: Pick<Item, "id" | "title">) =>
+      `"${task.title}" (${task.id})`;
     for (const [id, title] of [...made]) {
       const task = { id, title };
       try {
         // Whatever comes of the deletion, what Ivy shows afterwards decides: it may have deleted without answering.
-        if (await show(id)) {
-          await change(task, { kind: "delete" }).catch(() => undefined);
+        const item = await show(id);
+        if (item) {
+          await change({ ...item, title }, { kind: "delete" }).catch(
+            () => undefined,
+          );
         }
         const now = await show(id);
         if (now && isOpen(now)) left.push(name(task));
@@ -736,7 +812,11 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
       });
       for (const each of listOf(data.results, "results")) {
         if (!String(each.title).startsWith(ownPrefix)) continue;
-        const item = itemOf(each);
+        // Somebody may have added words to a title: only the part made up here is printed.
+        const title =
+          generated.find((own) => String(each.title).startsWith(own)) ??
+          ownPrefix;
+        const item = { ...itemOf(each), title };
         const known = [...left, ...inHistory].some((l) => l.includes(item.id));
         if (!known && isOpen(item)) left.push(name(item));
         else if (!known) inHistory.push(`${name(item)}, ${item.state}`);
@@ -757,8 +837,8 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
 
   return {
     readOnly,
-    add,
-    change,
+    add: step(add),
+    change: step(change),
     completeOneOffOn,
     replies,
     checkRepeats,

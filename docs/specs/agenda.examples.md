@@ -49,7 +49,7 @@ Three words the rules share:
 - R19 [test]: The README and the command's description in `package.json` say which kinds of task the Agenda can miss; the list itself does not (D53 A). It says one thing only: that Ivy isn't running (R21).
 - R20 [test]: While the list is open, it asks Ivy every 3 seconds which day it is (`status`) and whether anything changed (`changes --since`), and reads everything again when the day or anything else did. The day has to be asked for: the token can stay the same when only the day turns. So the list is never more than a few seconds behind Ivy (D58 A). After a failure it goes on by itself, waiting longer from try to try: 3, 6, 12, 24 and 48 seconds, then a minute each time.
 - R21 [test]: While Ivy isn't running, a row at the top of the list says so, and that changes from other devices may be missing (D39 A): a new task, but also that one was completed or moved there. Reads never reach iCloud (`ivy help sync`), so only a running Ivy brings in what was changed elsewhere. Return on the row opens Ivy; the Agenda never syncs by itself. `status` says whether Ivy runs (`appRunning`), in every reading and every check, and a change of it counts like a change of the day (R20). The row shows without planned tasks too, but not while loading or on a failure. Typing filters it like any other row; when nothing matches, the empty screen says the same and Return opens Ivy there too.
-- R22 [test]: (proposed) The live write test changes only tasks whose title starts with `[TEST]`, one at a time and by their complete id, and deletes only what it made itself. When something is not as expected it stops instead of choosing.
+- R22 [test]: (proposed) The live write test changes only tasks whose title starts with `[TEST]`, one at a time and by their complete id, and deletes only what it made itself. When anything is not as expected, nothing is changed any more, except to clean up; the one exception is that Ivy says no and nothing has changed.
 
 ## Examples
 
@@ -257,16 +257,20 @@ Checked against the invented Ivy, in the everyday suite.
 
 - E22.1: (proposed) asked to change `Call the plumber` -> refused; Ivy gets no change.
 - E22.2: (proposed) asked to change `Ask about [TEST]` -> refused; the title has to start with `[TEST]`.
-- E22.3: (proposed) `[TEST] Repeat 2` is read and then renamed, to `Call the plumber` or to `[TEST] Something else` -> refused; the task is read again right before every change.
-- E22.4: (proposed) two series are called `[TEST] Repeat 2`, or none is, or its dates were used by an earlier run -> the test stops with a message that says which, before any change. An old date that went back to Ideas is not a series and stays as it is.
+- E22.3: (proposed) `[TEST] Repeat 2` is read and then renamed, or its chosen date is moved, completed or given another rule or time -> refused; the task is read again right before every change.
+- E22.4: (proposed) two series are called `[TEST] Repeat 2`, or none is, or a completed or canceled date of it is on today or later, or two days show the same id -> the test stops before any change and says why. An old date that went back to Ideas is not a series and stays as it is.
 - E22.5: (proposed) asked to change a task by a part of its id -> refused, although Ivy would accept it.
 - E22.6: (proposed) asked to delete `[TEST] Repeat 1`, which Mark made -> refused; after a whole run the clean-up has deleted the test's own tasks and none of Mark's four.
-- E22.7: (proposed) a change is refused by the test itself, or Ivy never answers one -> no later step changes anything; the clean-up still runs.
-- E22.8: (proposed) Ivy refuses to delete one of the test's own tasks, or never confirmed adding it -> the clean-up fails and names what is left by title and id; the others are deleted all the same.
+- E22.7: (proposed) anything is not as expected: the test refuses a change, Ivy never answers one, a reading fails, another date has changed -> no later step changes anything; the clean-up still runs.
+- E22.8: (proposed) Ivy refuses to delete one of the test's own tasks, or never confirmed adding it -> the clean-up fails and names what is left, or possibly left, by title and id as far as known; the others are deleted all the same. Two tasks in the reply to one add -> none is taken.
 - E22.9: (proposed) a whole run -> the only changes Ivy gets are `task add`, `task complete`, `task move` and `task delete`, each for one task; never `day begin`, `day done`, `day skip`, `sync` or an interest.
-- E22.10: (proposed) an invented Ivy that changes only the date it was asked to -> every result says so; one that changes another date too -> the result names that date.
-- E22.11: (proposed) a whole run beside `Call the plumber` -> no printed line and no message contains that title, also when a step fails.
-- E22.12: (proposed) today is marked done -> every step stops before any change.
+- E22.10: (proposed) an invented Ivy that changes only the date it was asked to -> every result says so, also when the date has another id afterwards; one that changes another date too -> the result names that day. It also says which days were compared.
+- E22.11: (proposed) a whole run beside `Call the plumber` -> no printed line and no message contains that title, also when a step fails. Words somebody added to a title of the test's own are not printed either.
+- E22.12: (proposed) today is marked done, or Ivy's day has turned since the series was read -> the step stops before its change.
+- E22.13: (proposed) `npm run test:live` and `npm test` -> neither runs the live write test; only `npm run test:live-agenda` does, and that runs nothing else.
+- E22.14: (proposed) Ivy accepts a change, but the task is not on the day and in the state it should be -> it is not touched again. When it only has another id, that is said, and E18.6 leaves it in Ideas.
+- E22.15: (proposed) Ivy says no and everything is as before -> "refused", and the other steps go on. Ivy says no and something has changed -> not "refused", and nothing is changed any more.
+- E22.16: (proposed) Ivy accepts a change and the reading after it fails -> the answer and the names of its fields are written down already.
 
 ## Not End to End
 
