@@ -2,14 +2,14 @@
 
 A Raycast command, "Agenda": everything planned in Ivy in one list, in date order, with six actions.
 
-**The spec is `docs/specs/agenda.examples.md`** (20 rules, 117 examples). This plan says how to build it and does not
+**The spec is `docs/specs/agenda.examples.md`** (20 rules, 119 examples). This plan says how to build it and does not
 repeat it. Rule and example IDs below are from that map unless they say "adapter". Where the design
 (`docs/designs/raycast-ivy-extension.md`) disagrees, the map wins. A scope change goes into the map before this plan is
 approved.
 
 Status: reviewed by `/plan-eng-review` on 2026-12-29. Mark's answers are under "Decisions". Piece 1 corrected the same
 day, after it was built: where "today has ended" is read, what is dropped before the merge, and one queue for the whole
-module (E1.7, E2.8, E2.9). Corrected again after piece 2 was built and read by several readers (Mark, 2026-12-29): 61
+module (E1.7, E2.8, E2.9). Corrected again after piece 2 was built and read by several readers (Mark, 2026-12-29): 62
 days ahead instead of 7, the check asks for the day too, a failure is tried again by itself, and each opening makes its
 own reading. The same task at two times is two rows (D36 A).
 
@@ -47,7 +47,7 @@ agenda-control.ts     what is on screen now: loading, failed, or list; runs an a
    |          \
    |           agenda-view.ts    reading -> sections, rows, words, the actions of a row (pure)
    |
-agenda-read.ts        101 calls -> one list of planned tasks, or one failure
+agenda-read.ts        102 calls -> one list of planned tasks, or one failure
    |
 lib/ivy.ts run()      the only way to Ivy (exists)
 
@@ -70,7 +70,8 @@ the same IDs, so an agenda test in there would count for the wrong map.
    used: today can be marked done after `status` has answered and before the token, and no check would ever find that
    (E2.9). Then `changes` without options, for a token. The token comes before the rest, so a change made during the
    reading is found by the next check (E20.7).
-2. The other 99 calls: the index, 36 searches, 62 days. They go through one queue, 8 at a time. The first failure is the
+2. The other 100 calls: the index, 36 searches, 63 days: today and the 62 days after it, because no two months are
+   longer (E2.10). They go through one queue, 8 at a time. The first failure is the
    answer; no new call starts after it, and calls already running are left to finish or time out unread (R5). All
    readings and checks share the queue, which belongs to the module, whichever `run` is passed in: a new reading waits
    for calls that are still running, so there are never more than 8 (E2.8). **Every reading is a new one:** who asks
@@ -139,10 +140,11 @@ alone would not notice Ivy renaming one. If the index has no task at all it fail
   stay the same when only Ivy's day turns, also between `status` and `changes` of one reading (E20.9). No check runs
   during a reading or an action. `agenda.tsx` stops the timer when the command ends. Measured 2026-12-29: each of the
   two calls takes about 40 ms, and the token stays the same while nothing changes.
-  - **After a failure it goes on by itself** (E20.10 to E20.13): 3, 6, 12, 24 and 48 seconds from the end of one try to
+  - **After a failure it goes on by itself** (E20.10 to E20.14): 3, 6, 12, 24 and 48 seconds from the end of one try to
     the next, then a minute each time. The failure stays on screen until a reading works. Failures in a row are
-    counted, and a check that fails counts although the reading after it works, or it would cause 101 calls every few
-    seconds. The first try that is answered in full sets the count to zero.
+    counted, readings and checks apart (E20.14). While a failure is on screen, the failed readings set the wait, and a
+    reading that works sets them to zero. While the list is on screen, the failed checks do, although the readings after
+    them work, or they would cause 102 calls every few seconds; a check that is answered sets them to zero.
   - `IvyOptions` gets `since` for this. The adapter's map gets its example first (see "Changes to the maps").
   - `--wait` is not used: it would keep a process open for up to a minute.
   - Raycast has no event for "the window is visible again". The timer has to cover it, so E20.3 is checked by hand.
@@ -176,7 +178,7 @@ own test with its own time limit, and clean-up has a separate one.
 So the test cannot touch a task Mark uses.
 
 Clean-up deletes what the test made, a series with `--following`. Then it looks for its own titles, by search and in
-the 62 days, because a calculated date has no stored task a search could find. It fails if one of them is still open,
+the 63 days, because a calculated date has no stored task a search could find. It fails if one of them is still open,
 and it prints which completed or canceled ones stay in Ivy's history. Mark's four are not part of that: they stay
 until Mark has looked at them and says they can go.
 
@@ -233,7 +235,7 @@ Details that are easy to get wrong:
   files do not exist yet, so its tests call `readAgenda` directly.
 - **The invented Ivy** is `test-fixtures/fake-ivy.ts`, a function passed in as `IvyDeps.exec`. It gets the finished
   argument list, answers with Ivy's JSON from an invented dataset and remembers changes in memory. It is not a program:
-  one reading makes 101 calls, and 117 examples would start thousands of processes. That the adapter starts a real
+  one reading makes 102 calls, and 119 examples would start thousands of processes. That the adapter starts a real
   process is already tested in `src/lib/ivy.test.ts`.
 - **Unit tests** only where the end-to-end run cannot show it or would need a dataset per line: the repeat words (R9), the
   picker's date under two time zones (E16.4), at most 8 calls at a time (E2.8).
@@ -308,7 +310,7 @@ screen, the link that is sent, the check that is overdue after a minute. R15 and
 - **Done** (D55 A): E5.6, E9.6, E10.4, E10.5, E17.11 and E17.12 in the agenda map.
 - **Done** (D57 A, D58 A, D59 A): R18 reworded, R20 with E20.1 to E20.7, E13.4 and E13.5.
 - **Done** (Mark, 2026-12-29, after piece 2 was built): R2, R3, R11, R17 and R20 reworded; new E3.7, E3.8 (D36 A), E9.7, E11.7, E19.3 and E20.9 to
-  E20.13; the 61 days and the 101 calls wherever an example names them.
+  E20.14, E2.10; the 62 days and the 102 calls wherever an example names them.
 - **First commit of piece 2:** adapter E1.6: `options: { since: "<token>" }` -> `--since=<token>`.
 - **First commit of piece 3:** adapter E1.7: `options: { on: "today" }` -> `--on=today`; `options: { to: "2027-05-14" }` ->
   `--to=2027-05-14`. Neither goes in earlier, because the adapter's ID check is green today and an example without a test turns it red.
@@ -329,7 +331,7 @@ Both were found by the Codex review and are in files this plan changes anyway.
 ## Not in this plan
 
 - Everything under the map's "New Stories": Delete, Cancel, Edit, Start Session, Undo, Search, the Repeating Tasks view.
-- A cache, a setting, a day scan beyond the 62 days, Deep Sweep (dropped by the map).
+- A cache, a setting, a day scan beyond the 63 days, Deep Sweep (dropped by the map).
 - `TODOS.md` item 8, a write that exits 8: `ivy help sync` gives exit 8 only to `--sync`, which this extension never
   sends. If it happens anyway, the message is E17.6 and the list shows the truth.
 - The other adapter findings in `TODOS.md`. None is touched by this feature.
@@ -451,7 +453,7 @@ Approval readiness: PASS. Checked D54 to D59, each answered by Mark in chat on 2
 - files-processes: calls the `run` passed in, keeps nothing on disk, starts no call after closing | check: tests E11.5 and E20.8
 - quantities: n/a: no amounts
 - periods-dates: n/a: passes days through, calculates none
-- outcomes-repeats: `act()` handles ok, pending, refused and unconfirmed, then always reads again; an action's running flag is set until the reading after it is done, is cleared in a `finally`, and makes a second press a no-op; `begin()` lets only the newest check or reading count; a failed check starts a reading, and after a failure the next try comes by itself | check: tests E17.5 to E17.8, E20.4, E20.5 and E20.8 to E20.13
+- outcomes-repeats: `act()` handles ok, pending, refused and unconfirmed, then always reads again; an action's running flag is set until the reading after it is done, is cleared in a `finally`, and makes a second press a no-op; `begin()` lets only the newest check or reading count; a failed check starts a reading, and after a failure the next try comes by itself | check: tests E17.5 to E17.8, E20.4, E20.5 and E20.8 to E20.14
 - keys: an action finds its task in the current reading by full id and day | check: tests E14.1 and E20.6
 
 ### Module: src/agenda.tsx

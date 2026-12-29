@@ -4,7 +4,7 @@ A native [Raycast](https://raycast.com) extension for [Ivy](https://apps.apple.c
 one-day-at-a-time to-do app for macOS. It talks to Ivy through Ivy's own command line, so nothing
 is scraped, synced twice or kept in a second copy.
 
-macOS only, and it needs Ivy 2.1.0 or later installed.
+macOS only, and it needs Ivy 2.1.0 or later installed. The Agenda needs Ivy 2.1.1 or later.
 
 ## What ships today (0.1.0.1)
 

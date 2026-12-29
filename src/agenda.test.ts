@@ -26,10 +26,10 @@ import { run } from "./lib/ivy";
 //
 // Every task, interest and date here is made up.
 
-/** `status`, `changes`, the index, 36 searches and 62 days. */
-const READING = 101;
-/** The last day `day show` is asked for when Ivy's today is 2026-12-29: 61 days later. */
-const LAST_DAY = "2027-02-28";
+/** `status`, `changes`, the index, 36 searches and 63 days. */
+const READING = 102;
+/** The last day `day show` is asked for when Ivy's today is 2026-12-29: 62 days later. */
+const LAST_DAY = "2027-03-01";
 
 /** Every invented Ivy of the running test. */
 const ivies: FakeIvy[] = [];
@@ -310,7 +310,7 @@ describe("R2: where the tasks come from", () => {
     expect(titleAndDay(reading)).toEqual([["Review the budget", "2027-01-01"]]);
   });
 
-  it("E2.3: today is 2026-12-29 -> status, changes, index, 36 searches, then day show for 2026-12-29 up to and including 2027-02-28", async () => {
+  it("E2.3: today is 2026-12-29 -> status, changes, index, 36 searches, then day show for 2026-12-29 up to and including 2027-03-01", async () => {
     const reading = await readOk({
       tasks: [
         {
@@ -328,7 +328,7 @@ describe("R2: where the tasks come from", () => {
         {
           title: "Pay the rent",
           day: LAST_DAY,
-          repeat: "FREQ=MONTHLY;BYMONTHDAY=28",
+          repeat: MONTHLY,
           calculated: true,
         },
       ],
@@ -344,6 +344,7 @@ describe("R2: where the tasks come from", () => {
       ...["29", "30", "31"].map((date) => `day show 2026-12-${date}`),
       ...datesTo(31).map((date) => `day show 2027-01-${date}`),
       ...datesTo(28).map((date) => `day show 2027-02-${date}`),
+      "day show 2027-03-01",
     ]);
     expect(reading.calls).toHaveLength(READING);
     expect(reading.token).toBe("token-1");
@@ -367,7 +368,7 @@ describe("R2: where the tasks come from", () => {
 
     expect(reading.today).toBe("2026-12-29");
     expect(reading.calls).toContain("day show 2026-12-29");
-    expect(reading.calls).not.toContain("day show 2027-03-01");
+    expect(reading.calls).not.toContain("day show 2027-03-02");
     expect(titleAndDay(reading)).toEqual([["Call the plumber", "2026-12-29"]]);
   });
 
@@ -507,7 +508,7 @@ describe("R2: where the tasks come from", () => {
     expect(ivy.mostAtOnce()).toBe(8);
   });
 
-  it("E2.8: two readings at once -> each makes its own 101 calls, together at most 8 at a time", async () => {
+  it("E2.8: two readings at once -> each makes its own 102 calls, together at most 8 at a time", async () => {
     const ivy = fakeIvy({});
 
     await Promise.all([readAgenda(connect(ivy)), readAgenda(connect(ivy))]);
@@ -516,7 +517,7 @@ describe("R2: where the tasks come from", () => {
     expect(ivy.mostAtOnce()).toBe(8);
   });
 
-  it("E2.8: Try Again pressed twice -> one reading, 101 calls", async () => {
+  it("E2.8: Try Again pressed twice -> one reading, 102 calls", async () => {
     const { control, screen, ivy } = await firstScreen(
       {},
       { status: { timeOut: true } },
@@ -547,6 +548,23 @@ describe("R2: where the tasks come from", () => {
 
     expect(titleAndDay(reading)).toEqual([["Buy stamps", "2026-12-30"]]);
   });
+
+  it("E2.10: today is 2026-12-01 -> day show runs up to and including 2027-02-01, exactly two months away, and what is calculated for that day is in the list", async () => {
+    const reading = await readOk({
+      today: "2026-12-01",
+      tasks: [
+        {
+          title: "Change the filter",
+          day: "2027-02-01",
+          repeat: "FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=1",
+          calculated: true,
+        },
+      ],
+    });
+
+    expect(reading.calls.at(-1)).toBe("day show 2027-02-01");
+    expect(titleAndDay(reading)).toEqual([["Change the filter", "2027-02-01"]]);
+  });
 });
 
 describe("R3: one row per repeating task", () => {
@@ -575,14 +593,14 @@ describe("R3: one row per repeating task", () => {
     const reading = await readOk({
       tasks: [
         { ...plants, day: "2027-04-01" },
-        { ...plants, day: "2027-03-01" },
+        { ...plants, day: "2027-03-20" },
         { title: "Renew the passport", day: "2027-02-01" },
       ],
     });
 
     expect(titleAndDay(reading)).toEqual([
       ["Renew the passport", "2027-02-01"],
-      ["Water the plants", "2027-03-01"],
+      ["Water the plants", "2027-03-20"],
     ]);
   });
 
@@ -846,7 +864,7 @@ describe("R5: all or nothing", () => {
     detail: "The command was still running when its time ran out.",
   };
 
-  it("E5.1: 100 calls succeed and the search for q times out -> the result is that failure, with no tasks in it", async () => {
+  it("E5.1: 101 calls succeed and the search for q times out -> the result is that failure, with no tasks in it", async () => {
     const ivy = fakeIvy({
       tasks: [{ title: "Call the plumber", day: "2026-12-29" }],
     });
@@ -1019,7 +1037,7 @@ describe("R5: all or nothing", () => {
     expect(reading.notes).toEqual([other]);
   });
 
-  it("E5.7: a note that only one of the 101 replies carries, whichever it is -> it comes with the list", async () => {
+  it("E5.7: a note that only one of the 102 replies carries, whichever it is -> it comes with the list", async () => {
     const note = {
       code: "calendar-not-authorized",
       message: "Calendar events are left out.",
@@ -1108,7 +1126,7 @@ describe("R7: sections", () => {
     // A search for a finds the first one before a search for b finds the second.
     const titles = ["Zip up the attic", "Paint", "Ölwechsel buchen", "buy ink"];
     const { screen } = await firstScreen({
-      tasks: [LAST_DAY, "2027-03-01"].flatMap((day) =>
+      tasks: [LAST_DAY, "2027-03-02"].flatMap((day) =>
         titles.map((title) => ({ title, day })),
       ),
     });
@@ -1637,13 +1655,13 @@ describe("R19: saying what can be missing", () => {
     );
   }
 
-  it("E19.1: a repeating task more than 61 days away whose date is not stored -> not in the list; README and description say so, the list does not", async () => {
+  it("E19.1: a repeating task more than 62 days away whose date is not stored -> not in the list; README and description say so, the list does not", async () => {
     const { screen } = await firstScreen({
       tasks: [
         { title: "Call the plumber", day: "2026-12-29" },
         {
           title: "Pay the rent",
-          day: "2027-03-01",
+          day: "2027-03-02",
           repeat: MONTHLY,
           calculated: true,
         },
@@ -2193,5 +2211,45 @@ describe("R20: an open list keeps up with Ivy", () => {
     const answered = ivy.calls.length;
     await pass(3000);
     expect(ivy.calls.slice(answered)).toEqual(CHECK);
+  });
+
+  /** An open list whose checks have failed for about two minutes, while the readings after them worked. */
+  async function afterFailedChecks() {
+    const agenda = await openList({ [CHANGES]: { timeOut: true } });
+    for (const seconds of [3, 3, 6, 12, 24, 48]) await pass(seconds * 1000);
+    expect(checksIn(agenda.ivy)).toHaveLength(6);
+    expect(agenda.screen().kind).toBe("list");
+    return agenda;
+  }
+
+  it("E20.14: the check failed for two minutes, then works and finds a change, and the reading after it fails once -> the next try 3 seconds later", async () => {
+    const { screen, ivy, plumber } = await afterFailedChecks();
+    ivy.on(CHANGES, {});
+    plumber.time = "14:00";
+    ivy.on("task search q", { timeOut: true });
+    await pass(60_000);
+    expect(screen().kind).toBe("failed");
+    ivy.on("task search q", {});
+
+    await pass(2999);
+    expect(screen().kind).toBe("failed");
+    await pass(1);
+
+    expect(titlesIn(screen())).toEqual(["Call the plumber", "Buy stamps"]);
+  });
+
+  it("E20.14: the check failed for two minutes, then Ivy fails altogether -> 3 and 6 seconds between the first tries", async () => {
+    const { screen, ivy, dataset } = await afterFailedChecks();
+    dataset.access = "off";
+    await pass(60_000);
+    expect(screen().kind).toBe("failed");
+
+    for (const seconds of [3, 6]) {
+      const tries = ivy.calls.length;
+      await pass(seconds * 1000 - 1);
+      expect(ivy.calls.length - tries, `before ${seconds} s`).toBe(0);
+      await pass(1);
+      expect(ivy.calls.length - tries, `after ${seconds} s`).toBe(1);
+    }
   });
 });

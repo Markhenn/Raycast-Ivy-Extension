@@ -219,7 +219,7 @@ describe("R6: the real replies", () => {
     },
   );
 
-  it("E6.2: all 101 real replies -> readAgenda accepts them", async () => {
+  it("E6.2: all 102 real replies -> readAgenda accepts them", async () => {
     const reading = await readAgenda(run);
 
     expect(reading.kind).toBe("ok");

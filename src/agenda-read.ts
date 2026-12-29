@@ -48,8 +48,8 @@ export type AgendaFailure = Exclude<IvyResult<never>, { kind: "ok" }>;
 
 /** The search finds words by how they begin, so one search per letter and digit finds nearly every title (R2). */
 const FIRST_CHARACTERS = [..."abcdefghijklmnopqrstuvwxyz0123456789"];
-/** Today and the 61 days after it: a weekly or monthly task just completed still shows its next date (E2.3). */
-const DAYS_SHOWN = 62;
+/** Today and the 62 days after it, because no two months are longer (E2.10). */
+const DAYS_SHOWN = 63;
 const MAX_CALLS_AT_ONCE = 8;
 /** Every reply can carry it, and it is normal: tasks of ended days wait to go back to Ideas (E5.5). */
 const NORMAL_NOTE = "overdue-days-pending";

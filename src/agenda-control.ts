@@ -27,8 +27,8 @@ export interface AgendaControl {
   tryAgain: () => void;
 }
 
-/** A check or a reading. Gives whether Ivy answered all of it; throws once `signal` is aborted. */
-type Job = (signal: AbortSignal) => Promise<boolean>;
+/** A check or a reading. Throws once `signal` is aborted. */
+type Job = (signal: AbortSignal) => Promise<void>;
 
 /** From the end of a reading or a check to the next one (R20). */
 const NEXT_AFTER_MS = 3000;
@@ -49,7 +49,12 @@ export function agendaControl(run: AgendaRun): AgendaControl {
   /** Ends the job begun last. There is never more than one whose answer counts (E20.5). */
   let current = new AbortController();
   let nextJob: ReturnType<typeof setTimeout> | undefined;
-  let failuresInARow = 0;
+  /**
+   * Failures in a row, counted apart: a check that has kept failing beside a good list says nothing about how long to
+   * wait after the first reading that fails (E20.14).
+   */
+  let failedReadings = 0;
+  let failedChecks = 0;
 
   function show(next: AgendaState) {
     state = next;
@@ -69,27 +74,26 @@ export function agendaControl(run: AgendaRun): AgendaControl {
     dropWhatRuns();
     current = new AbortController();
     const { signal } = current;
-    let answered: boolean;
     try {
-      answered = await job(signal);
+      await job(signal);
       signal.throwIfAborted();
     } catch (failure) {
       if (signal.aborted) return;
       throw failure;
     }
-    failuresInARow = answered ? 0 : failuresInARow + 1;
-    nextJob = setTimeout(() => void begin(keepUp), waitAfter(failuresInARow));
+    const failures = state.kind === "list" ? failedChecks : failedReadings;
+    nextJob = setTimeout(() => void begin(keepUp), waitAfter(failures));
   }
 
   async function read(signal: AbortSignal) {
     const answer = await readAgenda(run, signal);
     signal.throwIfAborted();
+    failedReadings = answer.kind === "ok" ? 0 : failedReadings + 1;
     show(
       answer.kind === "ok"
         ? { kind: "list", reading: answer, readingAgain: false }
         : { kind: "failed", failure: answer },
     );
-    return answer.kind === "ok";
   }
 
   /** What happens by itself: the list is checked and read again if need be, and a failure is tried again. */
@@ -98,11 +102,11 @@ export function agendaControl(run: AgendaRun): AgendaControl {
     const { reading } = state;
     const found = await checkAgenda(run, reading, signal);
     signal.throwIfAborted();
-    if (found === "same") return true;
+    // Counted although the reading may work: a check that fails every time would cause one every 3 seconds (E20.13).
+    failedChecks = found === "failed" ? failedChecks + 1 : 0;
+    if (found === "same") return;
     show({ kind: "list", reading, readingAgain: true });
-    const answered = await read(signal);
-    // A check that fails every time would otherwise cause a whole reading every 3 seconds (E20.13).
-    return answered && found !== "failed";
+    await read(signal);
   }
 
   function readFromScratch() {

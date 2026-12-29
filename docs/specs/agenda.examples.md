@@ -14,7 +14,8 @@ step 4 of the design. Three pieces, built one after another, each checked by its
 
 Where this map and `docs/designs/raycast-ivy-extension.md` disagree, this map wins: the design was
 written against Ivy 2.1.0. Dropped from it: the 30-day scan and its setting, the Deep Sweep command,
-the coverage footer, the table of when each action is enabled, and filtering out reminders and events.
+the coverage footer, the table of when each action is enabled, and filtering out reminders
+and events: Ivy 2.1.1's own help says that reminders and calendar events aren't part of its command line.
 
 Every task, interest and date below is invented. In every example Ivy's today is Tue 29 Dec 2026
 unless it says otherwise. Facts marked "measured" come from Ivy 2.1.1 (439), 2026-12-28 and 29.
@@ -28,7 +29,7 @@ Three words the rules share:
 ## Rules
 
 - R1 [test]: A task is **planned** when it is open and on a day that has not ended. A day has ended when it is before Ivy's today, or is today and today is marked done. Only planned tasks are in the Agenda (D51 A). Every other rule uses this definition.
-- R2 [test]: Reading asks `status` first, then `changes` for a token (R20), then the index, then `task search` once for each letter a to z and digit 0 to 9, then `day show` for today and the 61 days after it: 101 calls. The results are merged into one list with each task once (D39 A, D43 B). Which day is today is asked again by every check (R20).
+- R2 [test]: Reading asks `status` first, then `changes` for a token (R20), then the index, then `task search` once for each letter a to z and digit 0 to 9, then `day show` for today and the 62 days after it: 102 calls. No two months are longer than 62 days, so everything up to two months away is read. The results are merged into one list with each task once (D39 A, D43 B). Which day is today is asked again by every check (R20).
 - R3 [test]: A repeating task is one row, at its earliest planned date (D40 A). Two tasks are the same repeating task when title, interest, repeat rule and time are all equal, because Ivy gives a series no id of its own (measured); two without a time count as equal (D36 A).
 - R4 [test]: A row is look-only when it repeats on a schedule, is on the day after tomorrow or later, and its id is in neither the index nor a search result (D43 B).
 - R5 [test]: Reading is all or nothing: one failed call and there is no list, only the failure (D50 A).
@@ -64,13 +65,14 @@ Three words the rules share:
 
 - E2.1: `Renew the passport`, no interest, on 2044-05-14 -> found, through a search for `r`. The index does not carry it and no day scan would reach it.
 - E2.2: `Review the budget`, interest Money, in the index, in the search for `b` and in `day show 2027-01-01` -> one row.
-- E2.3: Ivy's today is 2026-12-29 -> `day show` runs for 2026-12-29 up to and including 2027-02-28. A weekly task just completed on its day therefore still shows its next date, and so does a monthly one.
+- E2.3: Ivy's today is 2026-12-29 -> `day show` runs for 2026-12-29 up to and including 2027-03-01. A weekly task just completed on its day therefore still shows its next date, and so does a monthly one.
 - E2.4: it is 01:00 on 30 Dec on the Mac, but Ivy's days start at 04:00 -> today is what `status` says, 2026-12-29, for every rule here.
 - E2.5: `Ölwechsel buchen`, no interest, on 2027-06-10 -> found; Ivy answers a search for `o` with `Ö` titles too (measured).
 - E2.6: a search returns finished tasks beside open ones -> the finished ones are dropped by R1.
 - E2.7: the same id comes back with two different days, because it was moved while reading -> the `day show` answer wins, then the index, then search.
 - E2.8: at most 8 calls run at a time, whoever makes them: calls of a failed reading or of a closed Agenda that are still running count too. Try Again pressed twice makes one reading.
 - E2.9: today is marked done in Ivy right after `status` has answered -> `Call the plumber`, on today, is not in the list.
+- E2.10: Ivy's today is 2026-12-01 -> `day show` runs up to and including 2027-02-01, exactly two months and 62 days away; `Change the filter`, every 2 months, calculated for that day, is in the list.
 
 ### R3: one row per repeating task
 
@@ -92,13 +94,13 @@ Three words the rules share:
 
 ### R5: all or nothing
 
-- E5.1: 100 calls succeed and the search for `q` times out -> the result is that failure, with no tasks in it.
+- E5.1: 101 calls succeed and the search for `q` times out -> the result is that failure, with no tasks in it.
 - E5.2: Command-Line Access is off -> `status` says so and no other call is made.
 - E5.3: an item in a reply has no `id`, `title` or `state` -> the call counts as failed; the item is not skipped without a word.
 - E5.4: no interests at all, `interests: []` -> not a failure; an empty index is a valid answer.
 - E5.5: every reply carries the note `overdue-days-pending` -> not a failure and not shown (D51 A). Any other note is shown once, in Ivy's words, with the list.
 - E5.6: a note `calendar-not-authorized` comes with the list -> one message with Ivy's words when the list first appears; completing a task afterwards reads again and does not show it a second time (D55 A).
-- E5.7: only one of the 101 replies carries the note `calendar-not-authorized`, whichever it is -> the note comes with the list all the same.
+- E5.7: only one of the 102 replies carries the note `calendar-not-authorized`, whichever it is -> the note comes with the list all the same.
 - E5.8: `day show 2026-12-29` is answered with another day -> the call counts as failed; its tasks are not taken for today's.
 
 ### R6: the real replies
@@ -207,13 +209,13 @@ Three words the rules share:
 
 ### R19: saying what can be missing
 
-- E19.1: `Pay the rent`, repeating, more than 61 days away, its date not stored -> not in the list; the README and the command's description both say that repeating tasks more than two months away can be missing.
+- E19.1: `Pay the rent`, repeating, more than 62 days away, its date not stored -> not in the list; the README and the command's description both say that repeating tasks more than two months away can be missing.
 - E19.2: `✈️`, no interest, on 2031-03-01, no word in its title starting with a Latin letter or digit -> not in the list; the README and the command's description both say so.
 - E19.3: `Change the filter`, every 3 months, calculated for 2027-03-05 and stored for 2027-06-05 -> one row, on 2027-06-05, later than its next date; the README and the command's description both say that this can happen more than two months away.
 
 ### R20: an open list keeps up with Ivy
 
-- E20.1: the list is open and `Call the plumber` is moved to Ideas in Ivy -> its row is gone at most 5 seconds later, without a key press. The 5 seconds hold while Ivy answers as quickly as usual.
+- E20.1: the list is open and `Call the plumber` is moved to Ideas in Ivy -> its row is gone at most 5 seconds later, without a key press. The 5 seconds hold while Ivy answers as quickly as usual. A change that falls into a running reading takes about 6.
 - E20.2: nothing changed in Ivy and its day is the same -> every 3 seconds two small calls, `status` and `changes --since`, no new reading, and the list does not move.
 - E20.3: the list was left open, Raycast is closed and opened again a minute later and still shows the Agenda -> it is up to date at most 5 seconds later.
 - E20.4: the check itself fails, for example because Command-Line Access was turned off -> everything is read again, and that failure shows as in R11.
@@ -225,7 +227,8 @@ Three words the rules share:
 - E20.10: one call of an automatic reading fails -> the failure instead of the rows, and 3 seconds later everything is read again; Ivy answers, and the list is back without a key press. The same after a first reading that failed.
 - E20.11: Ivy keeps failing -> the tries start 3, 6, 12, 24 and 48 seconds after the one before has ended, then every 60 seconds. The failure stays on screen all the time, without the loading screen in between. A try that works brings the 3 seconds back.
 - E20.12: Try Again while the next try is a minute away, or while a try by itself is running -> a new reading at once.
-- E20.13: only the check keeps failing, while the readings after it work -> the list stays, and the waits grow as in E20.11.
+- E20.13: only the check keeps failing, while the readings after it work -> the list stays, and the waits grow as in E20.11. A check that is answered brings the 3 seconds back.
+- E20.14: the check has kept failing for two minutes while the readings after it worked (E20.13); then one automatic reading fails -> the next try comes 3 seconds later, as in E20.10, because failed checks and failed readings are counted apart.
 
 ## Not End to End
 
