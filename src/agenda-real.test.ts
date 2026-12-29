@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fakeIvy } from "../test-fixtures/fake-ivy";
-import { type AgendaRun, hasChanged, readAgenda } from "./agenda-read";
+import { type AgendaRun, checkAgenda, readAgenda } from "./agenda-read";
 import type { IvyCall } from "./lib/ivy";
 import { run } from "./lib/ivy";
 
@@ -146,7 +146,7 @@ async function expectOtherReplies(ivy: AgendaRun) {
 
 /**
  * Whether Ivy answers its own token with the same one. Asked up to three times, because Mark or iCloud may change
- * something between the two calls, and then the answer is rightly another one.
+ * something between the two calls, or Ivy's day may turn, and then the answer is rightly another one.
  */
 async function sameTokenAgain(ivy: AgendaRun): Promise<boolean> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -154,7 +154,7 @@ async function sameTokenAgain(ivy: AgendaRun): Promise<boolean> {
     if (reading.kind !== "ok") {
       throw new Error(`the reading was ${reading.kind}`);
     }
-    if (!(await hasChanged(ivy, reading.token))) return true;
+    if ((await checkAgenda(ivy, reading)) === "same") return true;
   }
   return false;
 }
@@ -202,7 +202,24 @@ describe("R6: the real replies", () => {
     expect(await sameTokenAgain(inventedRun)).toBe(true);
   });
 
-  it("E6.2: all 47 real replies -> readAgenda accepts them", async () => {
+  it.each([
+    ["the real Ivy", run as AgendaRun],
+    ["the invented Ivy", inventedRun],
+  ])(
+    "E6.3: %s is asked with a token it never gave -> refused",
+    async (_, ivy) => {
+      const answer = await ivy({
+        sub: ["changes"],
+        options: { since: "token-999" },
+        class: "read",
+      });
+
+      // Only the kind and the code: a failing assertion must not print a reply.
+      expect(answer.kind === "error" && answer.code).toBe("invalid-token");
+    },
+  );
+
+  it("E6.2: all 101 real replies -> readAgenda accepts them", async () => {
     const reading = await readAgenda(run);
 
     expect(reading.kind).toBe("ok");

@@ -1,7 +1,7 @@
 /**
  * An invented Ivy for the Agenda's tests: a function to pass in as `IvyDeps.exec`. It gets the finished argument list
  * and answers with Ivy's JSON from an invented dataset, the way `promisify(execFile)` would. Not a program, because
- * one reading makes 47 calls.
+ * one reading makes 101 calls.
  *
  * Every task, interest and date in a dataset is made up. This repository is public.
  *
@@ -30,6 +30,7 @@ export interface FakeTask {
 }
 
 export interface FakeDataset {
+  /** 2026-12-29 when left out. Read afresh for every call, so a test can let Ivy's day turn. */
   today?: string;
   /** "planning" when left out. Read afresh for every call, so a test can end today during a reading. */
   dayState?: string;
@@ -101,7 +102,7 @@ function hasWordBeginning(title: string, query: string): boolean {
 }
 
 export function fakeIvy(dataset: FakeDataset): FakeIvy {
-  const { today = "2026-12-29" } = dataset;
+  const today = () => dataset.today ?? "2026-12-29";
   const dayState = () => dataset.dayState ?? "planning";
   const tasks = dataset.tasks ?? [];
   const interests = (dataset.interests ?? []).map((title, index) => ({
@@ -142,15 +143,19 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
   const isOpen = (task: FakeTask) =>
     (task.state ?? "incomplete") === "incomplete";
 
-  /** Another token whenever the dataset is not what it was the last time somebody asked. */
+  /** Every token given out so far. */
+  const tokens: string[] = [];
+  let lastSeen: string | undefined;
+  /**
+   * Another token whenever the dataset is not what it was the last time somebody asked. Not when only Ivy's day has
+   * turned: whether the real one changes then is not known, and the Agenda has to cope with one that does not (R20).
+   */
   const currentToken = () => {
     const now = JSON.stringify([dataset.dayState, tasks]);
-    if (now !== lastSeen) tokens += 1;
+    if (now !== lastSeen) tokens.push(`token-${tokens.length + 1}`);
     lastSeen = now;
-    return `token-${tokens}`;
+    return tokens[tokens.length - 1];
   };
-  let lastSeen: string | undefined;
-  let tokens = 0;
 
   const commands: Record<
     string,
@@ -168,7 +173,7 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
           access: "on",
           dayStart: "04:00",
           dayState: dayState(),
-          today,
+          today: today(),
           ...always,
         };
       },
@@ -176,7 +181,8 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
     changes: {
       flags: ["--since"],
       answer: (_, since) => {
-        if (since !== undefined && !/^token-\d+$/.test(since)) {
+        // As the real one does (measured): only a token it gave out itself is one.
+        if (since !== undefined && !tokens.includes(since)) {
           throw new IvyError(2, "invalid-token", "That isn't a token.");
         }
         // The lists of what changed stay empty: the Agenda reads the token only.
@@ -219,14 +225,14 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
     "day show": {
       flags: [],
       answer: ([asked]) => {
-        const day = asked === "today" ? today : asked;
+        const day = asked === "today" ? today() : asked;
         if (!/^\d{4}-\d{2}-\d{2}$/.test(day ?? "")) {
           throw new IvyError(2, "invalid-day", "That isn't a day.");
         }
         return {
           day,
-          isToday: day === today,
-          state: day === today ? dayState() : "planning",
+          isToday: day === today(),
+          state: day === today() ? dayState() : "planning",
           items: tasks
             .filter((task) => task.day === day || task.stillListedOn === day)
             .map((task) => item(task, false)),

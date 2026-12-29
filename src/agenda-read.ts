@@ -48,8 +48,8 @@ export type AgendaFailure = Exclude<IvyResult<never>, { kind: "ok" }>;
 
 /** The search finds words by how they begin, so one search per letter and digit finds nearly every title (R2). */
 const FIRST_CHARACTERS = [..."abcdefghijklmnopqrstuvwxyz0123456789"];
-/** Today and the 7 days after it: a weekly task just completed still shows its next date (E2.3). */
-const DAYS_SHOWN = 8;
+/** Today and the 61 days after it: a weekly or monthly task just completed still shows its next date (E2.3). */
+const DAYS_SHOWN = 62;
 const MAX_CALLS_AT_ONCE = 8;
 /** Every reply can carry it, and it is normal: tasks of ended days wait to go back to Ideas (E5.5). */
 const NORMAL_NOTE = "overdue-days-pending";
@@ -217,60 +217,28 @@ class CallQueue {
   }
 }
 
-/** One for the whole module, because there is one Ivy, whichever `run` leads to it (E2.8). */
+/** One for the whole module, because there is one Ivy, whichever `run` leads to it and whoever asks (E2.8). */
 const queue = new CallQueue();
-/** The reading under way. Whoever asks meanwhile gets the same one (Try Again pressed twice). */
-let currentReading: Promise<AgendaReading | AgendaFailure> | undefined;
 
 interface Answer<Value> {
   value: Value;
   notes: IvyNote[];
 }
 
-/**
- * All of Ivy's planned tasks in one list, or the first failure and no list (R5). While a reading is under way its
- * result is the answer, even when it was started with another `run`.
- */
-export function readAgenda(
-  run: AgendaRun,
-): Promise<AgendaReading | AgendaFailure> {
-  currentReading ??= readEverything(run).finally(() => {
-    currentReading = undefined;
-  });
-  return currentReading;
-}
+/** One call to Ivy, in turn with all others. Gives the checked answer, or throws. */
+type Ask = <Value>(
+  sub: string[],
+  parse: (data: unknown) => Value,
+  more?: Pick<IvyCall, "positional" | "options">,
+) => Promise<Answer<Value>>;
 
-/**
- * Whether anything changed in Ivy since `token` (R20). Only the same token back means no. A failure or a reply without
- * a token counts as a change: the reading that follows shows what is wrong, if it still is (E20.4).
- */
-export async function hasChanged(
-  run: AgendaRun,
-  token: ChangeToken,
-): Promise<boolean> {
-  const result = await queue.inTurn(() =>
-    run({ sub: ["changes"], options: { since: token }, class: "read" }),
-  );
-  if (result.kind !== "ok" || !isRecord(result.data)) return true;
-  return result.data.token !== token;
-}
-
-/** The last day `day show` is asked for. Up to here the tasks of a day come in Ivy's own order (E7.3). */
-export function lastDayShown(today: string): string {
-  return addDays(today, DAYS_SHOWN - 1);
-}
-
-async function readEverything(
-  run: AgendaRun,
-): Promise<AgendaReading | AgendaFailure> {
-  /** What stopped this reading, the first time something did. Every later call ends with the same one. */
+/** For the calls of one reading or one check. Once one of them failed or `signal` is aborted, no other one starts. */
+function askerFor(run: AgendaRun, signal?: AbortSignal): Ask {
+  /** What stopped these calls, the first time something did. Every later one ends with the same. */
   let stop: unknown;
-  const ask = <Value>(
-    sub: string[],
-    parse: (data: unknown) => Value,
-    more: Pick<IvyCall, "positional" | "options"> = {},
-  ): Promise<Answer<Value>> =>
+  return (sub, parse, more = {}) =>
     queue.inTurn(async () => {
+      signal?.throwIfAborted();
       if (stop !== undefined) throw stop;
       try {
         const result = await run({ sub, class: "read", ...more });
@@ -290,54 +258,97 @@ async function readEverything(
         throw stop;
       }
     });
+}
 
+/**
+ * All of Ivy's planned tasks in one list, or the first failure and no list (R5). Every call of this reads anew, so the
+ * answer is never older than the question (E11.5).
+ *
+ * Whoever no longer wants the answer aborts `signal`: no further call starts, and the promise rejects or gives an
+ * answer nobody may use.
+ */
+export async function readAgenda(
+  run: AgendaRun,
+  signal?: AbortSignal,
+): Promise<AgendaReading | AgendaFailure> {
   try {
-    const status = await ask(["status"], parseStatus);
-    const today = status.value;
-    const token = await ask(["changes"], parseToken);
-    const [index, searches, todayReply, laterReplies] = await Promise.all([
-      ask(["interest", "list"], parseIndex, { options: { withTasks: true } }),
-      Promise.all(
-        FIRST_CHARACTERS.map((character) =>
-          ask(["task", "search"], parseSearch, { positional: [character] }),
-        ),
-      ),
-      ask(["day", "show"], (data) => parseToday(data, today), {
-        positional: [today],
-      }),
-      Promise.all(
-        Array.from({ length: DAYS_SHOWN - 1 }, (_, offset) => {
-          const day = addDays(today, offset + 1);
-          return ask(["day", "show"], (data) => parseDay(data, day), {
-            positional: [day],
-          });
-        }),
-      ),
-    ]);
-
-    const onDays = [
-      ...todayReply.value.items,
-      ...laterReplies.flatMap((answer) => answer.value),
-    ];
-    const stored = [index, ...searches].flatMap((answer) => answer.value);
-    return {
-      kind: "ok",
-      today,
-      token: token.value,
-      tasks: plannedTasks(onDays, stored, today, todayReply.value.ended),
-      notes: worthShowing([
-        status,
-        token,
-        index,
-        ...searches,
-        todayReply,
-        ...laterReplies,
-      ]),
-    };
+    return await readEverything(askerFor(run, signal));
   } catch (failure) {
     if (failure instanceof ReadingStopped) return failure.failure;
     throw failure;
   }
+}
+
+/**
+ * Whether `reading` is still what Ivy has (R20). Only the same day and the same token mean yes. The day has to be asked
+ * for, because the token can stay the same when it turns (E20.9). What went wrong is not told: the reading that follows
+ * shows it, if it still is (E20.4). For `signal` see `readAgenda`.
+ */
+export async function checkAgenda(
+  run: AgendaRun,
+  { today, token }: Pick<AgendaReading, "today" | "token">,
+  signal?: AbortSignal,
+): Promise<"same" | "changed" | "failed"> {
+  const ask = askerFor(run, signal);
+  try {
+    if ((await ask(["status"], parseStatus)).value !== today) return "changed";
+    const options = { since: token };
+    const now = await ask(["changes"], parseToken, { options });
+    return now.value === token ? "same" : "changed";
+  } catch (failure) {
+    if (failure instanceof ReadingStopped) return "failed";
+    throw failure;
+  }
+}
+
+/** The last day `day show` is asked for. Up to here the tasks of a day come in Ivy's own order (E7.3). */
+export function lastDayShown(today: string): string {
+  return addDays(today, DAYS_SHOWN - 1);
+}
+
+async function readEverything(ask: Ask): Promise<AgendaReading> {
+  const status = await ask(["status"], parseStatus);
+  const today = status.value;
+  const token = await ask(["changes"], parseToken);
+  const [index, searches, todayReply, laterReplies] = await Promise.all([
+    ask(["interest", "list"], parseIndex, { options: { withTasks: true } }),
+    Promise.all(
+      FIRST_CHARACTERS.map((character) =>
+        ask(["task", "search"], parseSearch, { positional: [character] }),
+      ),
+    ),
+    ask(["day", "show"], (data) => parseToday(data, today), {
+      positional: [today],
+    }),
+    Promise.all(
+      Array.from({ length: DAYS_SHOWN - 1 }, (_, offset) => {
+        const day = addDays(today, offset + 1);
+        return ask(["day", "show"], (data) => parseDay(data, day), {
+          positional: [day],
+        });
+      }),
+    ),
+  ]);
+
+  const onDays = [
+    ...todayReply.value.items,
+    ...laterReplies.flatMap((answer) => answer.value),
+  ];
+  const stored = [index, ...searches].flatMap((answer) => answer.value);
+  return {
+    kind: "ok",
+    today,
+    token: token.value,
+    tasks: plannedTasks(onDays, stored, today, todayReply.value.ended),
+    notes: worthShowing([
+      status,
+      token,
+      index,
+      ...searches,
+      todayReply,
+      ...laterReplies,
+    ]),
+  };
 }
 
 /** `onDays` is what `day show` answered, `stored` the index and then the searches. */
@@ -377,11 +388,11 @@ function plannedTasks(
   return onePerSeries(planned);
 }
 
-/** Ivy gives a series no id of its own, so these four say which rows are the same repeating task (R3). */
+/** Ivy gives a series no id of its own, so these five say which rows are the same repeating task (R3). */
 function seriesKey(task: PlannedTask): string | undefined {
-  const { title, interest, repeat, repeatAfter } = task;
+  const { title, interest, repeat, repeatAfter, time } = task;
   if (repeat === undefined && repeatAfter === undefined) return undefined;
-  return JSON.stringify([title, interest?.id, repeat, repeatAfter]);
+  return JSON.stringify([title, interest?.id, repeat, repeatAfter, time]);
 }
 
 /** Takes the tasks in date order, so the first of a series is its earliest date, look-only or not (E3.3). */

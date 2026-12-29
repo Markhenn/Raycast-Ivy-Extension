@@ -20,8 +20,9 @@ export default function Agenda() {
     return control.stop;
   }, [control]);
 
-  // One `List` for every screen, so what is typed while reading stays typed. `keepSectionOrder`: without it Raycast may
-  // put the day with the best match first, and the list is no longer in date order (E10.5).
+  // One `List` for every screen, so what is typed while reading stays typed. Every screen without rows has an
+  // `EmptyView`, or Raycast says "No Results" once something is typed (E11.7). `keepSectionOrder`: without it Raycast
+  // may put the day with the best match first, and the list is no longer in date order (E10.5).
   return (
     <List
       isLoading={screen.loading}
@@ -36,7 +37,7 @@ export default function Agenda() {
 function contentOf(screen: AgendaScreen, tryAgain: () => void) {
   switch (screen.kind) {
     case "reading":
-      return null;
+      return <List.EmptyView icon={Icon.Hourglass} title={screen.title} />;
     case "failed":
       return (
         <List.EmptyView

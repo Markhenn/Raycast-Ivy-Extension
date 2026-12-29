@@ -15,7 +15,11 @@ export type AgendaScreen = {
   /** Whether Raycast's loading bar shows. */
   loading: boolean;
 } & (
-  | { kind: "reading" }
+  | {
+      kind: "reading";
+      /** For Raycast's empty screen, which shows as soon as something is typed (E11.7). */
+      title: string;
+    }
   /** Instead of the list: why there is none. */
   | { kind: "failed"; title: string; description: string }
   | { kind: "empty"; title: string }
@@ -46,7 +50,9 @@ export type Mark =
   | { kind: "interest"; text: string };
 
 export function screenOf(state: AgendaState): AgendaScreen {
-  if (state.kind === "loading") return { kind: "reading", loading: true };
+  if (state.kind === "loading") {
+    return { kind: "reading", title: "Reading Ivy…", loading: true };
+  }
   if (state.kind === "failed") return failureScreen(state.failure);
   const { reading, readingAgain: loading } = state;
   // Only for a reading without tasks: a search that matches nothing is Raycast's "No Results" (E10.4).
@@ -137,10 +143,12 @@ const POSITIONS = new Map([
 /** The parts of a rule these words can tell. UNTIL is known and left out on purpose (E9.6). */
 const KNOWN_PARTS = ["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "UNTIL"];
 
+const PERIODS = { DAILY: "day", WEEKLY: "week", MONTHLY: "month" };
+
 interface Schedule {
-  every: "DAILY" | "WEEKLY" | "MONTHLY";
+  every: keyof typeof PERIODS;
   interval: number;
-  /** Which days of the week or the month, in words. Empty for DAILY. */
+  /** Which days of the week or the month, in words. Empty for DAILY, and when the rule names none (E9.7). */
   days: string[];
   /** Monday to Friday, which has a name of its own. */
   workdays: boolean;
@@ -167,7 +175,8 @@ function parseSchedule(rule: string): Schedule | undefined {
 
   let days: (string | undefined)[];
   let workdays = false;
-  if (every === "DAILY" && !byDay && !byMonthDay) {
+  if (every !== "DAILY" && every !== "WEEKLY" && every !== "MONTHLY") return;
+  if (!byDay && !byMonthDay) {
     days = [];
   } else if (every === "WEEKLY" && byDay && !byMonthDay) {
     const known = [...DAY_NAMES.keys()].filter((day) => byDay.includes(day));
@@ -205,22 +214,20 @@ function dateInWords(value: string): string | undefined {
 }
 
 /** The rule of a task that repeats on a schedule, in words (R9). */
-export function scheduleInWords(rule: string): string {
+function scheduleInWords(rule: string): string {
   const schedule = parseSchedule(rule);
   if (!schedule) return REPEATS;
   const { every, interval, workdays } = schedule;
+  const unit = PERIODS[every];
+  const often = interval === 1 ? `Every ${unit}` : `Every ${interval} ${unit}s`;
+  if (schedule.days.length === 0) return often;
+
   const days = schedule.days.join(", ");
-  switch (every) {
-    case "DAILY":
-      return interval === 1 ? "Every day" : `Every ${interval} days`;
-    case "WEEKLY":
-      if (interval > 1) return `Every ${interval} weeks on ${days}`;
-      return workdays ? "Every weekday" : `Every ${days}`;
-    case "MONTHLY":
-      return interval === 1
-        ? `Monthly on the ${days}`
-        : `Every ${interval} months on the ${days}`;
+  if (every === "MONTHLY") {
+    return `${interval === 1 ? "Monthly" : often} on the ${days}`;
   }
+  if (interval > 1) return `${often} on ${days}`;
+  return workdays ? "Every weekday" : `Every ${days}`;
 }
 
 const UNITS = new Map([
@@ -230,7 +237,7 @@ const UNITS = new Map([
 ]);
 
 /** `3w` -> `3 weeks after completion` (E9.4). */
-export function repeatAfterInWords(repeatAfter: string): string {
+function repeatAfterInWords(repeatAfter: string): string {
   const [, count, letter] = /^([1-9]\d*)([dwm])$/.exec(repeatAfter) ?? [];
   const unit = UNITS.get(letter);
   if (!unit) return REPEATS;

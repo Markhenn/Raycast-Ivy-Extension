@@ -18,12 +18,13 @@ filter by title or interest. While it is open it follows changes in Ivy by itsel
 anything from it yet.
 
 Ivy has no command that lists everything, so the Agenda puts its list together from many small
-questions, and two kinds of task can be missing. In both cases they are still in Ivy:
+questions, and two kinds of task can be missing or out of place. In both cases Ivy itself has them
+right:
 
-- **Repeating tasks more than a week away can be missing.** They turn up at the latest when their
-  day is a week away.
-- **A task with no interest, more than a week away, can be missing when no word in its title starts
-  with a Latin letter or a digit**, for example a title that is only an emoji.
+- **Repeating tasks more than two months away can be missing or show a later date than their next
+  one.** They are right at the latest when their next date is two months away.
+- **A task with no interest, more than two months away, can be missing when no word in its title
+  starts with a Latin letter or a digit**, for example a title that is only an emoji.
 
 What Quick Add already gets right, because each one cost a bug to learn:
 
