@@ -161,6 +161,31 @@ describe("ivy adapter", () => {
 
     expect(calls[0].args).toEqual(["changes", "--since=token-1", "--json"]);
   });
+
+  it.each([
+    ["complete", { on: "2026-12-28" }, "--on=2026-12-28"],
+    ["move", { to: "2027-05-14" }, "--to=2027-05-14"],
+  ])(
+    "E1.7: run({ sub: ['task', '%s'], positional: ['<id>'], options: %o }) -> the day travels as %s",
+    async (verb, options, flag) => {
+      const { calls, exec } = recordingExec();
+
+      await run(
+        { sub: ["task", verb], positional: ["id-1"], options, class: "write" },
+        { exec },
+      );
+
+      expect(calls[0].args).toEqual([
+        "task",
+        verb,
+        flag,
+        "--json",
+        "--",
+        "id-1",
+      ]);
+    },
+  );
+
   it("E1.4: options { notes: '--no-sync' } -> argv ['ideas','add','Buy milk','--notes','--no-sync','--json']; no user value is scanned for flags", async () => {
     const { calls, exec } = recordingExec();
 
