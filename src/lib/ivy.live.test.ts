@@ -13,6 +13,7 @@ import type { Idea } from "./types";
 // the reply shape measured during mapping, but it cannot notice Ivy changing it — and Ivy changed
 // the write envelope once already, between builds 429 and 432, mid-review.
 //
+// Every title starts with `[TEST]`, so Mark knows it for a test task wherever it turns up.
 // Each test creates an item with a title unique to the run and deletes it in a `finally`, so even
 // a failing assertion leaves nothing behind. If a run is killed outright, search Ivy for
 // "raycast-ivy-live-" to find anything stranded.
@@ -36,7 +37,7 @@ const IVY = "/Applications/Ivy.app/Contents/MacOS/Ivy";
 const execFileAsync = promisify(execFile);
 
 const uniqueTitle = () =>
-  `raycast-ivy-live-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  `[TEST] raycast-ivy-live-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** Ivy's raw envelope, for the two examples whose claim is about the wire shape itself. */
 async function rawEnvelope(args: string[]): Promise<Record<string, unknown>> {
@@ -163,7 +164,7 @@ describe("ivy adapter against the real Ivy (writes)", () => {
   });
 
   it("E1.2: a title of 'Call Mom && open -a Calendar' -> Ivy stores that exact title and nothing is executed", async () => {
-    const title = `Call Mom && open -a Calendar ${uniqueTitle()}`;
+    const title = `[TEST] Call Mom && open -a Calendar ${uniqueTitle()}`;
     const idea = await addIdea(title);
     try {
       expect(idea.title).toBe(title);

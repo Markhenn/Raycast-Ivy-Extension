@@ -21,6 +21,9 @@ module.exports = [
     rules: { "no-console": "error", ...refuse(...noProcess, noRaycast) },
   },
   { files: ["src/agenda.tsx"], rules: refuse(...noProcess) },
-  // The live write test sends options the extension never sends, so it calls Ivy itself.
-  { files: ["src/agenda*.live.test.ts"], rules: refuse(noRaycast) },
+  // The live write test sends options the extension never sends, so it may call Ivy itself. It also prints what it found.
+  {
+    files: ["src/agenda*.live.test.ts"],
+    rules: { "no-console": "off", ...refuse(noRaycast) },
+  },
 ];

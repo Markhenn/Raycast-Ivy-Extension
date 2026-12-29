@@ -61,7 +61,7 @@ describe("quick add against the real Ivy", () => {
     // D30 A's reason for existing. As two tokens Ivy answers "Missing value for '--notes'"
     // and the whole capture is lost; a dash-bulleted note is how most people write one.
     const note = "- ask about the crown";
-    const title = `raycast-ivy-live-${Date.now()}-dashnote`;
+    const title = `[TEST] raycast-ivy-live-${Date.now()}-dashnote`;
     const created = await run<{ added: Idea[] }>({
       sub: ["ideas", "add"],
       positional: [title],
@@ -97,7 +97,7 @@ describe("quick add against the real Ivy", () => {
     const target = interests.data.interests[0]?.title;
     if (target === undefined) throw new Error("no interest to file under");
 
-    const title = `raycast-ivy-live-${Date.now()}-interest`;
+    const title = `[TEST] raycast-ivy-live-${Date.now()}-interest`;
     const created = await run<{ added: Idea[] }>({
       sub: ["ideas", "add"],
       positional: [title],
@@ -109,14 +109,15 @@ describe("quick add against the real Ivy", () => {
     tracked(created.data.added[0].id);
 
     try {
-      expect(created.data.added[0].interest?.title).toBe(target);
+      // True or false, so a failure does not print the name of a real interest.
+      expect(created.data.added[0].interest?.title === target).toBe(true);
     } finally {
       await cleanUp(created.data.added[0].id);
     }
   });
 
   it("E2.1: a captured idea has no day key in the create reply and none in task show, so being an idea is readable without a second call", async () => {
-    const title = `raycast-ivy-live-${Date.now()}`;
+    const title = `[TEST] raycast-ivy-live-${Date.now()}`;
     const created = await run<{ added: Idea[] }>({
       sub: ["ideas", "add"],
       positional: [title],

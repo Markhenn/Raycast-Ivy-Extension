@@ -6,6 +6,9 @@
  * Every task, interest and date in a dataset is made up. This repository is public.
  *
  * It copies Ivy 2.1.1 as measured on 2026-12-29. `src/agenda-real.test.ts` holds both to the same shapes.
+ *
+ * What it answers to a change (`task add`, `complete`, `move`, `delete`) follows Ivy's help and is NOT measured: what
+ * the replies carry and what a moved date keeps is what `src/agenda.live.test.ts` is there to find out.
  */
 
 export interface FakeTask {
@@ -91,16 +94,28 @@ class IvyError extends Error {
 
 const usage = (message: string) => new IvyError(2, "usage", message);
 
+const notFound = () => new IvyError(4, "item-not-found", "Nothing matches.");
+
+const nextDay = (day: string) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
 const madeUpId = (kind: string, number: number) =>
   `${kind}0000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
 
-/** Ivy finds titles that have a word beginning with the query, and `o` finds `Ö` too (measured). */
+/** Ivy finds titles that have, for each word of the query, a word beginning with it; `o` finds `Ö` too (measured). */
 function hasWordBeginning(title: string, query: string): boolean {
   const plain = (text: string) =>
     text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-  return plain(title)
-    .split(/[^\p{L}\p{N}]+/u)
-    .some((word) => word.startsWith(plain(query)));
+  const wordsOf = (text: string) =>
+    plain(text)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((word) => word !== "");
+  const words = wordsOf(title);
+  return wordsOf(query).every((begins) =>
+    words.some((word) => word.startsWith(begins)),
+  );
 }
 
 export function fakeIvy(dataset: FakeDataset): FakeIvy {
@@ -145,6 +160,25 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
   const isOpen = (task: FakeTask) =>
     (task.state ?? "incomplete") === "incomplete";
 
+  /** As in Ivy, only the ids of stored tasks and of today's and tomorrow's dates of a repeat are known (measured). */
+  const known = (id: string) => {
+    const task = tasks.find((each) => each.id === id);
+    const near = (day?: string) => day !== undefined && day <= nextDay(today());
+    if (!task || (task.calculated && !near(task.day))) throw notFound();
+    return task;
+  };
+  const dayNamed = (name: string) => {
+    if (name === "today") return today();
+    if (name === "tomorrow") return nextDay(today());
+    if (name === "yesterday") {
+      const yesterday = Date.parse(`${today()}T00:00:00Z`) - 86_400_000;
+      return new Date(yesterday).toISOString().slice(0, 10);
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(name)) return name;
+    throw new IvyError(2, "invalid-day", "That isn't a day.");
+  };
+  let added = tasks.length;
+
   /** Every token given out so far. */
   const tokens: string[] = [];
   let lastSeen: string | undefined;
@@ -163,7 +197,12 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
     string,
     {
       flags: string[];
-      answer: (positional: string[], since?: string) => FakeData;
+      /** A change: its reply says where it went. */
+      changes?: boolean;
+      answer: (
+        positional: string[],
+        option: (flag: string) => string | undefined,
+      ) => FakeData;
     }
   > = {
     status: {
@@ -186,7 +225,8 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
     },
     changes: {
       flags: ["--since"],
-      answer: (_, since) => {
+      answer: (_, option) => {
+        const since = option("--since");
         // As the real one does (measured): only a token it gave out itself is one.
         if (since !== undefined && !tokens.includes(since)) {
           throw new IvyError(2, "invalid-token", "That isn't a token.");
@@ -228,13 +268,72 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
         };
       },
     },
+    "task show": {
+      flags: [],
+      answer: ([id]) => item(known(id), true),
+    },
+    "task add": {
+      flags: ["--on"],
+      changes: true,
+      answer: ([title], option) => {
+        added += 1;
+        const day = dayNamed(option("--on") ?? "today");
+        const task: FakeTask = { id: madeUpId("c", added), title, day };
+        tasks.push(task);
+        return { added: [item(task, true)] };
+      },
+    },
+    "task complete": {
+      flags: ["--on"],
+      changes: true,
+      answer: ([id], option) => {
+        const task = known(id);
+        const on = option("--on");
+        if (on !== undefined) {
+          if (dayNamed(on) > today()) {
+            throw new IvyError(6, "day-later", "That day is still to come.");
+          }
+          if (task.day === today() && dayState() === "going") {
+            throw new IvyError(6, "day-going", "Its day is going.");
+          }
+          task.day = dayNamed(on);
+        }
+        Object.assign(task, { state: "completed", calculated: false });
+        return { completed: [item(task, true)] };
+      },
+    },
+    "task move": {
+      flags: ["--to"],
+      changes: true,
+      answer: ([id], option) => {
+        const task = known(id);
+        const to = option("--to");
+        if (to === undefined) throw usage("Error: Missing option '--to'");
+        // "A time needs the task on a day", says the help of `task edit`.
+        if (to === "ideas")
+          Object.assign(task, { day: undefined, time: undefined });
+        else task.day = dayNamed(to);
+        task.calculated = false;
+        return { moved: [item(task, true)] };
+      },
+    },
+    "task delete": {
+      flags: [],
+      changes: true,
+      answer: ([id]) => {
+        const task = known(id);
+        if (task.repeat) {
+          Object.assign(task, { state: "canceled", calculated: false });
+          return { canceled: [id], deleted: [] };
+        }
+        tasks.splice(tasks.indexOf(task), 1);
+        return { canceled: [], deleted: [id] };
+      },
+    },
     "day show": {
       flags: [],
       answer: ([asked]) => {
-        const day = asked === "today" ? today() : asked;
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(day ?? "")) {
-          throw new IvyError(2, "invalid-day", "That isn't a day.");
-        }
+        const day = dayNamed(asked ?? "today");
         return {
           day,
           isToday: day === today(),
@@ -247,7 +346,7 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
     },
   };
 
-  function answer(args: string[]): FakeData {
+  function answer(args: string[]): { data: FakeData; sync?: string } {
     const end = args.indexOf("--");
     const named = end === -1 ? args : args.slice(0, end);
     const positional = end === -1 ? [] : args.slice(end + 1);
@@ -264,8 +363,12 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
     if (dataset.access === "off" && name !== "status") {
       throw new IvyError(3, "access-off", "Command-Line Access is off.");
     }
-    const since = flags.find((flag) => flag.startsWith("--since="));
-    return command.answer(positional, since?.slice("--since=".length));
+    const option = (flag: string) =>
+      flags.find((each) => each.startsWith(`${flag}=`))?.slice(flag.length + 1);
+    return {
+      data: command.answer(positional, option),
+      sync: command.changes ? "app" : undefined,
+    };
   }
 
   const calls: string[] = [];
@@ -299,9 +402,10 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
           throw new IvyError(4, code, message, hint);
         }
         // Through JSON, so what is undefined is left out and nothing is shared with the dataset.
-        const data: FakeData = JSON.parse(JSON.stringify(answer(args)));
+        const { data, sync } = JSON.parse(JSON.stringify(answer(args)));
         behaviour.edit?.(data);
-        reply = { stdout: JSON.stringify({ data, notes, ok: true }), exit: 0 };
+        const envelope = { data, notes, ok: true, sync };
+        reply = { stdout: JSON.stringify(envelope), exit: 0 };
       } catch (failure) {
         if (!(failure instanceof IvyError)) throw failure;
         const { code, message, hint, exit } = failure;

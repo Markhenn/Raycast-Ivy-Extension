@@ -49,6 +49,7 @@ Three words the rules share:
 - R19 [test]: The README and the command's description in `package.json` say which kinds of task the Agenda can miss; the list itself does not (D53 A). It says one thing only: that Ivy isn't running (R21).
 - R20 [test]: While the list is open, it asks Ivy every 3 seconds which day it is (`status`) and whether anything changed (`changes --since`), and reads everything again when the day or anything else did. The day has to be asked for: the token can stay the same when only the day turns. So the list is never more than a few seconds behind Ivy (D58 A). After a failure it goes on by itself, waiting longer from try to try: 3, 6, 12, 24 and 48 seconds, then a minute each time.
 - R21 [test]: While Ivy isn't running, a row at the top of the list says so, and that changes from other devices may be missing (D39 A): a new task, but also that one was completed or moved there. Reads never reach iCloud (`ivy help sync`), so only a running Ivy brings in what was changed elsewhere. Return on the row opens Ivy; the Agenda never syncs by itself. `status` says whether Ivy runs (`appRunning`), in every reading and every check, and a change of it counts like a change of the day (R20). The row shows without planned tasks too, but not while loading or on a failure. Typing filters it like any other row; when nothing matches, the empty screen says the same and Return opens Ivy there too.
+- R22 [test]: (proposed) The live write test changes only tasks whose title starts with `[TEST]`, one at a time and by their complete id, and deletes only what it made itself. When something is not as expected it stops instead of choosing.
 
 ## Examples
 
@@ -178,6 +179,8 @@ Three words the rules share:
 - E15.2: the picker offers no day after today.
 - E15.3: Ivy refuses the day picked, for example with `day-done` -> Ivy's own message, and the task is unchanged.
 - E15.4: the live test shows Ivy accepts no day but today -> this action is dropped, because Complete already does that.
+- E15.5: (proposed) `Call the plumber`, on today, pick today -> while today is planning, recorded as completed on 2026-12-29. Once it is going, Ivy's help suggests the refusal `day-going`; then the task is unchanged. The live test writes down which.
+- E15.6: (proposed) `Call the plumber`, on today, pick 28 Dec -> recorded as completed on 2026-12-28, or refused by Ivy and unchanged. The live test writes down which, and whether today was planning or going.
 
 ### R16: moving
 
@@ -201,6 +204,7 @@ Three words the rules share:
 - E17.10: the action worked but reading again fails -> the failure screen of R11 replaces the old rows.
 - E17.11: Command+T on `Call the plumber`, today 2026-12-29 -> `Moved to Wed 30 Dec: Call the plumber` (D55 A).
 - E17.12: Complete on…, 28 Dec picked, on `Renew the passport` -> `Completed on Mon 28 Dec: Renew the passport` (D55 A).
+- E17.13: (proposed) `task move` and `task complete` on the real Ivy, for a made-up task -> the task is on its new day, then completed; the names of the fields both replies carry are written down, never a value.
 
 ### R18: one date of a repeating task
 
@@ -208,6 +212,8 @@ Three words the rules share:
 - E18.2: a second such task, one date moved to another day -> the dates after it are unchanged.
 - E18.3: a third such task, one date moved to Ideas -> the dates after it are unchanged.
 - E18.4: a fourth such task, a later date completed as today -> only that date is completed; the dates before and after it are still open.
+- E18.5: (proposed) the date moved in E18.2, looked at again -> written down: its id, repeat rule and time, how `day show`, the index and `task search` show it, and whether the Agenda gives it a row of its own or hides it behind the series (R3).
+- E18.6: (proposed) the date sent to Ideas in E18.3, looked at there, then planned on another day and looked at again -> the same is written down both times; the other dates are unchanged.
 
 ### R19: saying what can be missing
 
@@ -245,6 +251,23 @@ Three words the rules share:
 - E21.9: Ivy isn't running, `Call the plumber` is planned, and `dentist` is typed, which was added on the phone -> `No Results`, below it `Ivy isn't running` and `Changes from other devices may be missing`; Return opens Ivy. A search that matches rows shows them without the warning.
 - E21.10: Ivy isn't running, nothing is planned, and something is typed -> the same screen as in E21.9.
 
+### R22: the live write test keeps to its own tasks
+
+Checked against the invented Ivy, in the everyday suite.
+
+- E22.1: (proposed) asked to change `Call the plumber` -> refused; Ivy gets no change.
+- E22.2: (proposed) asked to change `Ask about [TEST]` -> refused; the title has to start with `[TEST]`.
+- E22.3: (proposed) `[TEST] Repeat 2` is read and then renamed, to `Call the plumber` or to `[TEST] Something else` -> refused; the task is read again right before every change.
+- E22.4: (proposed) two series are called `[TEST] Repeat 2`, or none is, or its dates were used by an earlier run -> the test stops with a message that says which, before any change. An old date that went back to Ideas is not a series and stays as it is.
+- E22.5: (proposed) asked to change a task by a part of its id -> refused, although Ivy would accept it.
+- E22.6: (proposed) asked to delete `[TEST] Repeat 1`, which Mark made -> refused; after a whole run the clean-up has deleted the test's own tasks and none of Mark's four.
+- E22.7: (proposed) a change is refused by the test itself, or Ivy never answers one -> no later step changes anything; the clean-up still runs.
+- E22.8: (proposed) Ivy refuses to delete one of the test's own tasks, or never confirmed adding it -> the clean-up fails and names what is left by title and id; the others are deleted all the same.
+- E22.9: (proposed) a whole run -> the only changes Ivy gets are `task add`, `task complete`, `task move` and `task delete`, each for one task; never `day begin`, `day done`, `day skip`, `sync` or an interest.
+- E22.10: (proposed) an invented Ivy that changes only the date it was asked to -> every result says so; one that changes another date too -> the result names that date.
+- E22.11: (proposed) a whole run beside `Call the plumber` -> no printed line and no message contains that title, also when a step fails.
+- E22.12: (proposed) today is marked done -> every step stops before any change.
+
 ## Not End to End
 
 - E5.6: piece 3, not built yet
@@ -268,6 +291,8 @@ Three words the rules share:
 - E15.2: piece 3, not built yet
 - E15.3: piece 3, not built yet
 - E15.4: depends on what the live write test finds
+- E15.5: only the live write test can show what Ivy answers
+- E15.6: only the live write test can show what Ivy answers
 - E16.1: piece 3, not built yet
 - E16.2: piece 3, not built yet
 - E16.3: piece 3, not built yet
@@ -285,10 +310,13 @@ Three words the rules share:
 - E17.10: piece 3, not built yet
 - E17.11: piece 3, not built yet
 - E17.12: piece 3, not built yet
+- E17.13: only the live write test can show what the replies carry
 - E18.1: only the live write test can show what Ivy does to the other dates
 - E18.2: only the live write test can show what Ivy does to the other dates
 - E18.3: only the live write test can show what Ivy does to the other dates
 - E18.4: only the live write test can show what Ivy does to the other dates
+- E18.5: only the live write test can show what Ivy keeps
+- E18.6: only the live write test can show what Ivy keeps
 - E20.3: only Raycast can show what happens to a closed window; checked by hand
 - E20.6: piece 3, not built yet
 - E21.7: only Raycast can show that Ivy opens and the window closes; checked by hand
@@ -300,6 +328,7 @@ Three words the rules share:
 - R15: does Ivy accept a past day, which is always done, and does it accept `--on` for a task on today while today is going? Only a write can tell. [offer every day up to today and show Ivy's own message when it refuses; E15.4 if it accepts only today]
 - R17: what does Ivy's reply to `task complete` and `task move` carry? Not measured, because it takes a write. [the message uses the title the list already has; the reply only decides whether it worked]
 - R18: does moving or completing one date of a repeating task leave the other dates alone? Only a write can tell. [yes, all actions stay; a kind of change that fails its own test is left off, see R18]
+- R3: (proposed) does a date that was moved to another day keep its repeat rule and time? If so, it has the same title, interest, rule and time as its series, and the Agenda hides it behind the series' earliest date. Only a write can tell. [E18.5 and E18.6 write it down; whether R3 changes is decided on the result]
 
 ## New Stories
 
