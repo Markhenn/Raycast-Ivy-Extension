@@ -1054,6 +1054,7 @@ describe("R3: one row per scheduled task", () => {
     ["FREQ=MONTHLY;BYDAY=-1SA", "2027-01-30", "yes"],
     ["FREQ=MONTHLY;BYDAY=-1SA", "2027-01-23", "no"],
     ["FREQ=MONTHLY;BYDAY=-1SU", "2027-01-24", "no"],
+    ["FREQ=MONTHLY;BYDAY=-1MO", "2027-01-25", "yes"],
     ["FREQ=MONTHLY;BYMONTHDAY=1,15", "2027-01-15", "yes"],
     ["FREQ=MONTHLY;BYMONTHDAY=1,15", "2027-01-16", "no"],
     ["FREQ=MONTHLY;BYMONTHDAY=-1", "2027-02-28", "yes"],
