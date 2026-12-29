@@ -1,21 +1,51 @@
-import { Action, ActionPanel, Color, Icon, List } from "@raycast/api";
+import {
+  Action,
+  ActionPanel,
+  closeMainWindow,
+  Color,
+  Icon,
+  List,
+  open,
+  PopToRootType,
+  showToast,
+  Toast,
+} from "@raycast/api";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { agendaControl } from "./agenda-control";
+import {
+  type AgendaControl,
+  agendaControl,
+  type AgendaRaycast,
+} from "./agenda-control";
 import {
   type AgendaScreen,
   type Mark,
   type Notice,
+  type RowAction,
   screenOf,
 } from "./agenda-view";
 import { IVY_APP, run } from "./lib/ivy";
+
+const raycast: AgendaRaycast = {
+  showMessage: ({ kind, title, detail }) => {
+    // Raycast has no style for a remark. Nothing has failed, so it is not drawn as a failure.
+    const style =
+      kind === "failure" ? Toast.Style.Failure : Toast.Style.Success;
+    void showToast({ style, title, message: detail });
+  },
+  open,
+  // Without `Immediate` Raycast follows its own setting, and can show the old list again after the task was edited in
+  // Ivy (E13.4).
+  closeWindow: () =>
+    closeMainWindow({ popToRootType: PopToRootType.Immediate }),
+};
 
 /**
  * Raycast and React only. What is shown comes from `agenda-view.ts`, when it changes from `agenda-control.ts`; both are
  * tested outside Raycast, this file is checked by hand.
  */
 export default function Agenda() {
-  const [control] = useState(() => agendaControl(run));
+  const [control] = useState(() => agendaControl(run, raycast));
   const screen = screenOf(
     useSyncExternalStore(control.subscribe, control.state),
   );
@@ -34,12 +64,15 @@ export default function Agenda() {
       filtering={{ keepSectionOrder: true }}
       searchBarPlaceholder="Filter by title or interest"
     >
-      {contentOf(screen, control.tryAgain)}
+      {contentOf(screen, control)}
     </List>
   );
 }
 
-function contentOf(screen: AgendaScreen, tryAgain: () => void) {
+function contentOf(
+  screen: AgendaScreen,
+  { tryAgain, press }: Pick<AgendaControl, "tryAgain" | "press">,
+) {
   switch (screen.kind) {
     case "reading":
       return <List.EmptyView icon={Icon.Hourglass} title={screen.title} />;
@@ -76,6 +109,11 @@ function contentOf(screen: AgendaScreen, tryAgain: () => void) {
                   title={row.title}
                   keywords={row.keywords}
                   accessories={row.marks.map(accessoryOf)}
+                  actions={
+                    <ActionPanel>
+                      {row.actions.map((action) => drawAction(action, press))}
+                    </ActionPanel>
+                  }
                 />
               ))}
             </List.Section>
@@ -112,6 +150,43 @@ function drawNotice(notice: Notice) {
         actions={openIvy}
       />
     </>
+  );
+}
+
+const ACTION_ICONS: Record<RowAction["name"], Icon> = {
+  open: Icon.AppWindow,
+  complete: Icon.CheckCircle,
+  completeOn: Icon.Calendar,
+  moveToDay: Icon.Calendar,
+  moveToTomorrow: Icon.ArrowRight,
+  moveToIdeas: Icon.LightBulb,
+};
+
+function drawAction(action: RowAction, press: AgendaControl["press"]) {
+  const { name, title, shortcut } = action;
+  const icon = ACTION_ICONS[name];
+  if (action.kind === "pick") {
+    return (
+      <Action.PickDate
+        key={name}
+        title={title}
+        icon={icon}
+        shortcut={shortcut}
+        type={Action.PickDate.Type.Date}
+        min={action.min}
+        max={action.max}
+        onChange={(date) => press(action, date)}
+      />
+    );
+  }
+  return (
+    <Action
+      key={name}
+      title={title}
+      icon={icon}
+      shortcut={shortcut}
+      onAction={() => press(action)}
+    />
   );
 }
 

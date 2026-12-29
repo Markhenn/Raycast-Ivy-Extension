@@ -1,18 +1,40 @@
+import { dayPicked } from "./agenda-day";
 import {
   type AgendaFailure,
   type AgendaReading,
   type AgendaRun,
+  changeTask,
   checkAgenda,
   readAgenda,
 } from "./agenda-read";
+import {
+  type Change,
+  changedMeanwhile,
+  IVY_NOT_OPENED,
+  type Message,
+  messageAfter,
+  notChanged,
+  notesMessage,
+  type RowAction,
+} from "./agenda-view";
+import type { IvyNote } from "./lib/types";
 
 /** What the Agenda knows right now. `screenOf` in `agenda-view.ts` says what that looks like. */
 export type AgendaState =
   | { kind: "loading" }
   /** Stays until a reading works, also while the next ones are tried (E20.11). */
   | { kind: "failed"; failure: AgendaFailure }
-  /** `readingAgain`: Ivy changed, and these are the old rows until the new ones arrive (R20). */
-  | { kind: "list"; reading: AgendaReading; readingAgain: boolean };
+  /** `busy`: a task is being changed or Ivy is read again, and these are the old rows until then (R20, E17.9). */
+  | { kind: "list"; reading: AgendaReading; busy: boolean };
+
+/** What the Agenda needs from Raycast, passed in because Raycast cannot load in a test. */
+export interface AgendaRaycast {
+  showMessage: (message: Message) => void;
+  /** Rejects when it cannot be opened. */
+  open: (link: string, app: string) => Promise<void>;
+  /** Closes the window, and goes back to Raycast's main screen (E13.4). */
+  closeWindow: () => Promise<void>;
+}
 
 export interface AgendaControl {
   /** The same object until something changes, as React's `useSyncExternalStore` needs it. */
@@ -25,6 +47,11 @@ export interface AgendaControl {
   stop: () => void;
   /** Reads at once instead of waiting for the next try. Does something only while a failure is on screen. */
   tryAgain: () => void;
+  /**
+   * Runs an action of a row. `picked` is what the date picker gave, for an action that asks for a day. Ignored while
+   * another action runs, up to the end of the reading after it (E17.8).
+   */
+  press: (action: RowAction, picked?: Date | null) => void;
 }
 
 /** A check or a reading. Throws once `signal` is aborted. */
@@ -42,7 +69,10 @@ function waitAfter(failuresInARow: number): number {
 }
 
 /** One open Agenda. It starts empty every time and keeps nothing for the next one (E11.5). */
-export function agendaControl(run: AgendaRun): AgendaControl {
+export function agendaControl(
+  run: AgendaRun,
+  raycast: AgendaRaycast,
+): AgendaControl {
   let state: AgendaState = { kind: "loading" };
   const listeners = new Set<() => void>();
   let isOpen = false;
@@ -55,6 +85,10 @@ export function agendaControl(run: AgendaRun): AgendaControl {
    */
   let failedReadings = 0;
   let failedChecks = 0;
+  /** Set before anything is awaited: React's state would come too late to stop a double press (E17.8). */
+  let isActing = false;
+  /** Ivy's remarks shown since the Agenda was opened (E5.6). */
+  const notesShown = new Set<string>();
 
   function show(next: AgendaState) {
     state = next;
@@ -68,7 +102,7 @@ export function agendaControl(run: AgendaRun): AgendaControl {
 
   /**
    * Begins `job` in place of whatever is running or waiting, so what it finds out is newer than this moment. That is
-   * what a new opening and Try Again need, and a reading after an action will (E17.1).
+   * what a new opening, Try Again and an action need.
    */
   async function begin(job: Job) {
     dropWhatRuns();
@@ -91,9 +125,22 @@ export function agendaControl(run: AgendaRun): AgendaControl {
     failedReadings = answer.kind === "ok" ? 0 : failedReadings + 1;
     show(
       answer.kind === "ok"
-        ? { kind: "list", reading: answer, readingAgain: false }
+        ? { kind: "list", reading: answer, busy: false }
         : { kind: "failed", failure: answer },
     );
+    // Whoever saw the list appear may have closed it.
+    signal.throwIfAborted();
+    if (answer.kind === "ok") showNewNotes(answer.notes);
+  }
+
+  /** Each remark once for as long as the Agenda is open, not again after every reading (E5.6). */
+  function showNewNotes(notes: IvyNote[]) {
+    const isNew = ({ code, message }: IvyNote) => {
+      const key = JSON.stringify([code, message]);
+      return !notesShown.has(key) && notesShown.add(key);
+    };
+    const newNotes = notes.filter(isNew);
+    if (newNotes.length > 0) raycast.showMessage(notesMessage(newNotes));
   }
 
   /** What happens by itself: the list is checked and read again if need be, and a failure is tried again. */
@@ -105,8 +152,59 @@ export function agendaControl(run: AgendaRun): AgendaControl {
     // Counted although the reading may work: a check that fails every time would cause one every 3 seconds (E20.13).
     failedChecks = found === "failed" ? failedChecks + 1 : 0;
     if (found === "same") return;
-    show({ kind: "list", reading, readingAgain: true });
+    show({ kind: "list", reading, busy: true });
     await read(signal);
+  }
+
+  /** Runs one action. The next one can only start when this one has come to its end, whatever that is. */
+  async function act(action: () => Promise<void>) {
+    isActing = true;
+    try {
+      await action();
+    } finally {
+      isActing = false;
+    }
+  }
+
+  /**
+   * Changes the task, then reads everything again. One job, so no check runs beside it (E20.5) and the reading starts
+   * after the change (E17.1).
+   */
+  function make({ task, call, done }: Change) {
+    if (state.kind !== "list") {
+      const failure = state.kind === "failed" ? state.failure : undefined;
+      return raycast.showMessage(notChanged(task.title, failure));
+    }
+    const { reading } = state;
+    // The list may have been read again since the action was drawn, behind an open date picker (E20.6).
+    const now = reading.tasks.find(
+      ({ id, day }) => id === task.id && day === task.day,
+    );
+    if (!now) return raycast.showMessage(changedMeanwhile(task.title));
+
+    const job: Job = async (signal) => {
+      show({ kind: "list", reading, busy: true });
+      const result = await changeTask(run, call, signal);
+      signal.throwIfAborted();
+      const message = messageAfter(result, done, now.title);
+      const isConfirmed = result.kind !== "unconfirmed";
+      if (isConfirmed) raycast.showMessage(message);
+      await read(signal);
+      // It speaks of the list, so there has to be one, and it has to be new (E17.6).
+      if (!isConfirmed && state.kind === "list") raycast.showMessage(message);
+    };
+    void act(() => begin(job));
+  }
+
+  async function openInIvy(link: string) {
+    try {
+      await raycast.open(link, "Ivy");
+    } catch {
+      if (isOpen) raycast.showMessage(IVY_NOT_OPENED);
+      return;
+    }
+    // Closed meanwhile: the window that is open now may be another one.
+    if (isOpen) await raycast.closeWindow();
   }
 
   function readFromScratch() {
@@ -122,6 +220,7 @@ export function agendaControl(run: AgendaRun): AgendaControl {
     },
     start: () => {
       isOpen = true;
+      notesShown.clear();
       readFromScratch();
     },
     stop: () => {
@@ -131,6 +230,18 @@ export function agendaControl(run: AgendaRun): AgendaControl {
     // The second of two quick presses finds the loading screen and does nothing (E2.8).
     tryAgain: () => {
       if (isOpen && state.kind === "failed") readFromScratch();
+    },
+    press: (action, picked = null) => {
+      if (!isOpen || isActing) return;
+      if (action.kind === "open") {
+        void act(() => openInIvy(action.link));
+      } else if (action.kind === "change") {
+        make(action.change);
+      } else {
+        const day = dayPicked(picked);
+        // Left without a date (E16.5).
+        if (day) make(action.changeFor(day));
+      }
     },
   };
 }

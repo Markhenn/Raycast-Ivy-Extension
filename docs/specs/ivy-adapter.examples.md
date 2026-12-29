@@ -36,6 +36,7 @@ the write stamp and every view live in their own maps (see New Stories).
 - E1.5: a caller tries to put `--sync` in `options` -> there is no such key, so it fails to compile. "Never `--sync`" is a property of the type, not a runtime strip.
 - E1.3: the binary is reached through a symlink instead -> the child dies on SIGTRAP with empty stdout; `execFile` surfaces that as `signal: "SIGTRAP"` with a null code, which is the case R5 has to cover because the path was wrong.
 - E1.6: `run({ sub: ["changes"], options: { since: "<token>" } })` -> argv `["changes", "--since=<token>", "--json"]`. The Agenda asks this way whether anything changed since it last read.
+- E1.7: `run({ sub: ["task", "complete"], positional: ["<id>"], options: { on: "2026-12-28" } })` -> argv `["task", "complete", "--on=2026-12-28", "--json", "--", "<id>"]`; `run({ sub: ["task", "move"], positional: ["<id>"], options: { to: "2027-05-14" } })` -> argv `["task", "move", "--to=2027-05-14", "--json", "--", "<id>"]`. The Agenda names the day of a change this way.
 
 ### R2: --json exactly once
 

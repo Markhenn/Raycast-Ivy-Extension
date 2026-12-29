@@ -5,6 +5,30 @@ All notable changes to the Raycast Ivy extension are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are
 `MAJOR.MINOR.PATCH.MICRO`.
 
+## [0.1.2.0] - 2026-12-29
+
+### Added
+
+- **The Agenda can change the selected task.** Return opens it in Ivy, ready to edit. Command+Return completes it now,
+  Command+Shift+Return completes it on a day you pick. Command+S moves it to a day you pick, Command+T to tomorrow and
+  Command+I to Ideas, where it loses its day and its time. There is no undo.
+- **After a change a message says what happened, or that Ivy did not confirm it**, and the list is read again. A second key
+  press before that is ignored.
+- **On a repeating task an action changes the one date you picked** and no other.
+- **A date of a repeating task that you moved has a row of its own** when the Agenda can recognise it.
+- **Begin Day and Done for Today show in an open Agenda** within a few seconds. Once you have begun your day, today's tasks
+  have no Complete on…, because Ivy refuses it for them.
+
+### Known limits
+
+- Some moved dates of a repeating task stay hidden behind its next one, because Ivy does not say which dates belong together.
+- From the day after tomorrow on, a date of a repeating task that Ivy has only calculated has just Open in Ivy, and Ivy may
+  then open without showing it.
+- If Ivy does not answer a change and cannot be read afterwards either, you see why it cannot be read, but not that the change
+  was not confirmed.
+- An action can also set off Ivy's own rule that unfinished tasks of ended days go back to Ideas. Ivy does that whenever it
+  opens or anything is changed in it, so Quick Add can set it off as well.
+
 ## [0.1.1.0] - 2026-12-29
 
 ### Added

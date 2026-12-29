@@ -1,11 +1,22 @@
 import type { AgendaState } from "./agenda-control";
-import { dayHeading } from "./agenda-day";
+import {
+  addDays,
+  dayHeading,
+  dayName,
+  LAST,
+  localMidnight,
+  parseSchedule,
+  type PickedDay,
+  type RuleDay,
+} from "./agenda-day";
 import {
   type AgendaFailure,
   type AgendaReading,
   lastDayShown,
   type PlannedTask,
 } from "./agenda-read";
+import type { IvyCall, IvyOptions } from "./lib/ivy";
+import type { IvyNote, IvyResult } from "./lib/types";
 
 /**
  * What the Agenda shows, in words and in order. Pure, and without Raycast: `agenda.tsx` draws exactly this and only
@@ -64,6 +75,54 @@ export interface AgendaRow {
   keywords: string[];
   /** In the order they are drawn. What a task does not have is left out (E8.3). */
   marks: Mark[];
+  /** In the order of Raycast's action panel, which gives the first two their keys: Return and Command+Return (R12). */
+  actions: RowAction[];
+}
+
+/** What Raycast needs to draw an action, and what a press of it does. */
+export type RowAction = {
+  name: ActionName;
+  title: string;
+  /** Left out for the first two, whose keys come from their place. */
+  shortcut?: {
+    modifiers: ("cmd" | "shift")[];
+    key: "return" | "s" | "t" | "i";
+  };
+} & (
+  | { kind: "open"; link: string }
+  | { kind: "change"; change: Change }
+  /** Raycast's date picker comes first, and offers the days from `min` to `max`. */
+  | {
+      kind: "pick";
+      min?: Date;
+      max?: Date;
+      changeFor: (day: PickedDay) => Change;
+    }
+);
+
+type ActionName =
+  | "open"
+  | "complete"
+  | "completeOn"
+  | "moveToDay"
+  | "moveToTomorrow"
+  | "moveToIdeas";
+
+/** One change of one task. */
+export interface Change {
+  /** As it was on the row when the action was drawn. */
+  task: Pick<PlannedTask, "id" | "title" | "day">;
+  call: Pick<IvyCall, "sub" | "positional" | "options">;
+  /** What has happened once Ivy accepts it, e.g. `Moved to Ideas`. */
+  done: string;
+}
+
+/** One line for Raycast to show. */
+export interface Message {
+  kind: "success" | "failure" | "note";
+  title: string;
+  /** Shown behind the title, less prominently. */
+  detail?: string;
 }
 
 export type Mark =
@@ -78,7 +137,7 @@ export function screenOf(state: AgendaState): AgendaScreen {
     return { kind: "reading", title: "Reading Ivy…", loading: true };
   }
   if (state.kind === "failed") return failureScreen(state.failure);
-  const { reading, readingAgain: loading } = state;
+  const { reading, busy: loading } = state;
   const notice = reading.ivyRunning ? undefined : IVY_NOT_RUNNING;
   // Only for a reading without tasks: a search that matches nothing is Raycast's "No Results" (E10.4).
   if (reading.tasks.length === 0) {
@@ -104,7 +163,8 @@ function failureScreen(failure: AgendaFailure): AgendaScreen {
   };
 }
 
-function sectionsOf({ tasks, today }: AgendaReading): AgendaSection[] {
+function sectionsOf(reading: AgendaReading): AgendaSection[] {
+  const { tasks, today } = reading;
   // The reading is in date order, so the days are too.
   const days = new Map<string, PlannedTask[]>();
   for (const task of tasks) {
@@ -118,11 +178,12 @@ function sectionsOf({ tasks, today }: AgendaReading): AgendaSection[] {
     if (day > lastDayShown(today)) {
       onDay.sort((one, other) => one.title.localeCompare(other.title, "en"));
     }
-    return { day, heading: dayHeading(day, today), rows: onDay.map(rowOf) };
+    const rows = onDay.map((task) => rowOf(task, reading));
+    return { day, heading: dayHeading(day, today), rows };
   });
 }
 
-function rowOf(task: PlannedTask): AgendaRow {
+function rowOf(task: PlannedTask, reading: AgendaReading): AgendaRow {
   const { id, title, interest, repeat, repeatAfter, time } = task;
   const marks: Mark[] = [];
   if (task.supertask) marks.push({ kind: "supertask" });
@@ -139,6 +200,154 @@ function rowOf(task: PlannedTask): AgendaRow {
     title,
     keywords: interest ? wordsOf(interest.title) : [],
     marks,
+    actions: actionsOf(task, reading),
+  };
+}
+
+/** The one table of the actions: on which rows each one is, its key, and what it runs (R12 to R16). */
+function actionsOf(
+  task: PlannedTask,
+  { today, dayState }: AgendaReading,
+): RowAction[] {
+  const { id, title, day } = task;
+  const tomorrow = addDays(today, 1);
+  const canChange = !task.lookOnly;
+  // Ivy refuses `--on` for a task on today once today is going (measured), so it is not offered there (R15).
+  const canCompleteOn = canChange && !(day === today && dayState === "going");
+  const change = (
+    verb: "complete" | "move",
+    options: IvyOptions,
+    done: string,
+  ): Change => ({
+    task: { id, title, day },
+    call: { sub: ["task", verb], positional: [id], options },
+    done,
+  });
+
+  const table: [offered: boolean, action: RowAction][] = [
+    [
+      true,
+      {
+        name: "open",
+        title: "Open in Ivy",
+        kind: "open",
+        // Unpublished: after an Ivy update it may only open Ivy (R13).
+        link: `deeplink://action/${id}`,
+      },
+    ],
+    [
+      canChange,
+      {
+        name: "complete",
+        title: "Complete",
+        kind: "change",
+        // Never with `--on`, not even today's: the journal then has the time it was really done (R14).
+        change: change("complete", {}, "Completed"),
+      },
+    ],
+    [
+      canCompleteOn,
+      {
+        name: "completeOn",
+        title: "Complete on…",
+        shortcut: { modifiers: ["cmd", "shift"], key: "return" },
+        kind: "pick",
+        max: localMidnight(today),
+        changeFor: (picked) =>
+          change(
+            "complete",
+            { on: picked },
+            `Completed on ${dayName(picked, today)}`,
+          ),
+      },
+    ],
+    [
+      canChange,
+      {
+        name: "moveToDay",
+        title: "Move to a Day",
+        shortcut: { modifiers: ["cmd"], key: "s" },
+        kind: "pick",
+        min: localMidnight(today),
+        changeFor: (picked) =>
+          change("move", { to: picked }, `Moved to ${dayName(picked, today)}`),
+      },
+    ],
+    [
+      canChange && day !== tomorrow,
+      {
+        name: "moveToTomorrow",
+        title: "Move to Tomorrow",
+        shortcut: { modifiers: ["cmd"], key: "t" },
+        kind: "change",
+        // The day, not the word: Ivy's day may have turned since the list was read (E16.6).
+        change: change(
+          "move",
+          { to: tomorrow },
+          `Moved to ${dayName(tomorrow, today)}`,
+        ),
+      },
+    ],
+    [
+      canChange,
+      {
+        name: "moveToIdeas",
+        title: "Move to Ideas",
+        shortcut: { modifiers: ["cmd"], key: "i" },
+        kind: "change",
+        change: change("move", { to: "ideas" }, "Moved to Ideas"),
+      },
+    ],
+  ];
+  return table.filter(([offered]) => offered).map(([, action]) => action);
+}
+
+const oneLine = (text: string) => text.trim().replace(/\s*\n\s*/g, " ");
+
+/** What became of a change (R17). `title` is the task's own: Ivy's reply to a move does not have it. */
+export function messageAfter(
+  result: IvyResult<unknown>,
+  done: string,
+  title: string,
+): Message {
+  if (result.kind === "ok") {
+    const where = result.sync === "pending" ? " (this Mac only)" : "";
+    return { kind: "success", title: `${done}${where}: ${title}` };
+  }
+  if (result.kind === "unconfirmed") {
+    // Only true once the list has been read again, so the control waits with it.
+    return {
+      kind: "failure",
+      title: "Not confirmed. The list shows what Ivy has now.",
+    };
+  }
+  return failureMessage(result.title, result.detail);
+}
+
+function failureMessage(title: string, detail: string): Message {
+  return { kind: "failure", title, detail: oneLine(detail) || undefined };
+}
+
+/** The task is not where it was when its row was drawn, so nothing was changed (E20.6). */
+export function changedMeanwhile(title: string): Message {
+  return { kind: "failure", title: `Changed in Ivy meanwhile: ${title}` };
+}
+
+/** A day was picked while there is no list to find the task in, so nothing was changed. */
+export function notChanged(title: string, failure?: AgendaFailure): Message {
+  return failureMessage(`Not changed: ${title}`, failure?.title ?? "");
+}
+
+export const IVY_NOT_OPENED: Message = {
+  kind: "failure",
+  title: "Ivy could not be opened.",
+};
+
+/** Ivy's own remarks, in its words (E5.6). */
+export function notesMessage(notes: IvyNote[]): Message {
+  return {
+    kind: "note",
+    title: oneLine(notes.map((note) => note.message).join(" ")),
   };
 }
 
@@ -150,115 +359,48 @@ function wordsOf(title: string): string[] {
 /** For a rule this extension does not know. Never the rule itself, which nobody can read (E9.5). */
 const REPEATS = "Repeats";
 
-/** In the order of a week, which is also the order they are named in. */
-const DAY_NAMES = new Map([
-  ["MO", "Monday"],
-  ["TU", "Tuesday"],
-  ["WE", "Wednesday"],
-  ["TH", "Thursday"],
-  ["FR", "Friday"],
-  ["SA", "Saturday"],
-  ["SU", "Sunday"],
-]);
-const WORKDAYS = "MO,TU,WE,TH,FR";
-
-const POSITIONS = new Map([
-  ["1", "first"],
-  ["2", "second"],
-  ["3", "third"],
-  ["4", "fourth"],
-  ["5", "fifth"],
-  ["-1", "last"],
-]);
-
-/** The parts of a rule these words can tell. UNTIL is known and left out on purpose (E9.6). */
-const KNOWN_PARTS = ["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "UNTIL"];
+/** In the order of `Weekday`. */
+const DAY_NAMES = [
+  ...["Sunday", "Monday", "Tuesday", "Wednesday"],
+  ...["Thursday", "Friday", "Saturday"],
+];
+/** `2` -> `second`. */
+const POSITIONS = ["", "first", "second", "third", "fourth", "fifth"];
+const WORKDAYS = "1,2,3,4,5";
 
 const PERIODS = { DAILY: "day", WEEKLY: "week", MONTHLY: "month" };
 
-interface Schedule {
-  every: keyof typeof PERIODS;
-  interval: number;
-  /** Which days of the week or the month, in words. Empty for DAILY, and when the rule names none (E9.7). */
-  days: string[];
-  /** Monday to Friday, which has a name of its own. */
-  workdays: boolean;
-}
-
-/**
- * The one way from Ivy's rule to a `Schedule`. Anything not understood in full gives `undefined`: half a rule in words
- * would be a wrong rule.
- */
-function parseSchedule(rule: string): Schedule | undefined {
-  const parts = new Map<string, string>();
-  for (const part of rule.split(";")) {
-    const [name, value, ...rest] = part.split("=");
-    if (!KNOWN_PARTS.includes(name) || !value || rest.length > 0) return;
-    if (parts.has(name)) return;
-    parts.set(name, value);
+/** `Friday`, `first Sunday`, `1st` or `last day`. */
+function ruleDayInWords(day: RuleDay): string {
+  if (day.kind === "weekday") return DAY_NAMES[day.weekday];
+  if (day.kind === "weekday of the month") {
+    const position = day.position === LAST ? "last" : POSITIONS[day.position];
+    return `${position} ${DAY_NAMES[day.weekday]}`;
   }
-
-  const every = parts.get("FREQ");
-  const interval = parts.get("INTERVAL") ?? "1";
-  if (!/^[1-9]\d*$/.test(interval)) return;
-  const byDay = parts.get("BYDAY")?.split(",");
-  const byMonthDay = parts.get("BYMONTHDAY")?.split(",");
-
-  let days: (string | undefined)[];
-  let workdays = false;
-  if (every !== "DAILY" && every !== "WEEKLY" && every !== "MONTHLY") return;
-  if (!byDay && !byMonthDay) {
-    days = [];
-  } else if (every === "WEEKLY" && byDay && !byMonthDay) {
-    const known = [...DAY_NAMES.keys()].filter((day) => byDay.includes(day));
-    if (known.length !== byDay.length) return;
-    days = known.map((day) => DAY_NAMES.get(day));
-    workdays = known.join() === WORKDAYS;
-  } else if (every === "MONTHLY" && byDay && !byMonthDay) {
-    days = byDay.map(dayOfMonthInWords);
-  } else if (every === "MONTHLY" && byMonthDay && !byDay) {
-    days = byMonthDay.map(dateInWords);
-  } else {
-    return;
-  }
-
-  const named = days.filter((day) => day !== undefined);
-  if (named.length !== days.length) return;
-  return { every, interval: Number(interval), days: named, workdays };
-}
-
-/** `1SU` -> `first Sunday`. A day without its position (every Sunday of a month) has no words here. */
-function dayOfMonthInWords(value: string): string | undefined {
-  const position = POSITIONS.get(value.slice(0, -2));
-  const day = DAY_NAMES.get(value.slice(-2));
-  return position && day ? `${position} ${day}` : undefined;
-}
-
-/** `1` -> `1st`, and `-1` -> `last day`. */
-function dateInWords(value: string): string | undefined {
-  if (value === "-1") return "last day";
-  const date = Number(value);
-  if (!/^[1-9]\d?$/.test(value) || date > 31) return undefined;
-  const isTeen = date >= 11 && date <= 13;
-  const ending = isTeen ? "th" : (["th", "st", "nd", "rd"][date % 10] ?? "th");
-  return `${date}${ending}`;
+  if (day.date === LAST) return "last day";
+  const isTeen = day.date >= 11 && day.date <= 13;
+  const ending = ["th", "st", "nd", "rd"][day.date % 10];
+  return `${day.date}${isTeen ? "th" : (ending ?? "th")}`;
 }
 
 /** The rule of a task that repeats on a schedule, in words (R9). */
 function scheduleInWords(rule: string): string {
   const schedule = parseSchedule(rule);
   if (!schedule) return REPEATS;
-  const { every, interval, workdays } = schedule;
+  const { every, interval } = schedule;
   const unit = PERIODS[every];
   const often = interval === 1 ? `Every ${unit}` : `Every ${interval} ${unit}s`;
   if (schedule.days.length === 0) return often;
 
-  const days = schedule.days.join(", ");
+  const days = schedule.days.map(ruleDayInWords).join(", ");
   if (every === "MONTHLY") {
     return `${interval === 1 ? "Monthly" : often} on the ${days}`;
   }
   if (interval > 1) return `${often} on ${days}`;
-  return workdays ? "Every weekday" : `Every ${days}`;
+  const weekdays = schedule.days.map((day) =>
+    day.kind === "weekday" ? day.weekday : undefined,
+  );
+  return weekdays.join() === WORKDAYS ? "Every weekday" : `Every ${days}`;
 }
 
 const UNITS = new Map([

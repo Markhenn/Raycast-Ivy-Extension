@@ -37,6 +37,10 @@ export interface IvyOptions {
   withTasks?: boolean;
   /** A token an earlier `changes` gave. */
   since?: string;
+  /** The day a task was done, for `task complete`. */
+  on?: string;
+  /** Where `task move` puts a task: a day or "ideas". */
+  to?: string;
 }
 
 /** Replaced in tests only; production never passes either (see ivy.test.ts). */
@@ -421,6 +425,8 @@ const OPTION_FLAGS: Record<keyof IvyOptions, string> = {
   notes: "--notes",
   withTasks: "--with-tasks",
   since: "--since",
+  on: "--on",
+  to: "--to",
 };
 
 /**
