@@ -388,11 +388,14 @@ function plannedTasks(
   return onePerSeries(planned);
 }
 
-/** Ivy gives a series no id of its own, so these five say which rows are the same repeating task (R3). */
+/**
+ * Ivy gives a series no id of its own, so these four say which rows are the same scheduled task (R3). A task that
+ * repeats after completion has none: Ivy stores each one, so two of them are two tasks (E3.9).
+ */
 function seriesKey(task: PlannedTask): string | undefined {
-  const { title, interest, repeat, repeatAfter, time } = task;
-  if (repeat === undefined && repeatAfter === undefined) return undefined;
-  return JSON.stringify([title, interest?.id, repeat, repeatAfter, time]);
+  const { title, interest, repeat, time } = task;
+  if (repeat === undefined) return undefined;
+  return JSON.stringify([title, interest?.id, repeat, time]);
 }
 
 /** Takes the tasks in date order, so the first of a series is its earliest date, look-only or not (E3.3). */

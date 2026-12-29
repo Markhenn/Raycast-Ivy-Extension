@@ -567,7 +567,7 @@ describe("R2: where the tasks come from", () => {
   });
 });
 
-describe("R3: one row per repeating task", () => {
+describe("R3: one row per scheduled task", () => {
   it("E3.1: Water the plants, every weekday, on five of the next days -> one row, on 2026-12-29", async () => {
     const days = [
       "2026-12-29",
@@ -621,26 +621,19 @@ describe("R3: one row per repeating task", () => {
     ]);
   });
 
-  it("E3.2: Stretch four times in Health, each with another repeat rule -> four rows; the rule differs", async () => {
-    const rules = [
-      { repeat: FRIDAYS },
-      { repeat: "FREQ=MONTHLY;BYMONTHDAY=8" },
-      { repeatAfter: "3w" },
-      { repeatAfter: "2w" },
-    ];
+  it("E3.2: Stretch twice in Health, each with another repeat rule -> two rows; the rule differs", async () => {
+    const rules = [FRIDAYS, "FREQ=MONTHLY;BYMONTHDAY=8"];
     const reading = await readOk({
       interests: ["Health"],
-      tasks: rules.map((rule) => ({
+      tasks: rules.map((repeat) => ({
         title: "Stretch",
         day: "2027-01-08",
         interest: "Health",
-        ...rule,
+        repeat,
       })),
     });
 
-    expect(
-      reading.tasks.map(({ repeat, repeatAfter }) => repeat ?? repeatAfter),
-    ).toEqual([FRIDAYS, "FREQ=MONTHLY;BYMONTHDAY=8", "3w", "2w"]);
+    expect(reading.tasks.map((task) => task.repeat)).toEqual(rules);
   });
 
   it("E3.6: Stretch every Friday in two interests that are both called Health -> two rows; they are two interests", async () => {
@@ -745,17 +738,29 @@ describe("R3: one row per repeating task", () => {
           day: "2027-01-08",
           repeatAfter: "3w",
         },
-        {
-          title: "Descale the kettle",
-          day: "2027-01-29",
-          repeatAfter: "3w",
-        },
       ],
     });
 
     expect(
       reading.tasks.map((task) => [task.title, task.day, task.repeatAfter]),
     ).toEqual([["Descale the kettle", "2027-01-08", "3w"]]);
+  });
+
+  it("E3.9: Replace the filter, interest Home, 3 months after completion, stored for 2027-01-08 and for 2027-01-20 -> two rows", async () => {
+    const reading = await readOk({
+      interests: ["Home"],
+      tasks: ["2027-01-08", "2027-01-20"].map((day) => ({
+        title: "Replace the filter",
+        day,
+        repeatAfter: "3m",
+        interest: "Home",
+      })),
+    });
+
+    expect(titleAndDay(reading)).toEqual([
+      ["Replace the filter", "2027-01-08"],
+      ["Replace the filter", "2027-01-20"],
+    ]);
   });
 });
 

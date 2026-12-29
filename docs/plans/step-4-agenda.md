@@ -2,7 +2,7 @@
 
 A Raycast command, "Agenda": everything planned in Ivy in one list, in date order, with six actions.
 
-**The spec is `docs/specs/agenda.examples.md`** (20 rules, 119 examples). This plan says how to build it and does not
+**The spec is `docs/specs/agenda.examples.md`** (20 rules, 120 examples). This plan says how to build it and does not
 repeat it. Rule and example IDs below are from that map unless they say "adapter". Where the design
 (`docs/designs/raycast-ivy-extension.md`) disagrees, the map wins. A scope change goes into the map before this plan is
 approved.
@@ -11,7 +11,8 @@ Status: reviewed by `/plan-eng-review` on 2026-12-29. Mark's answers are under "
 day, after it was built: where "today has ended" is read, what is dropped before the merge, and one queue for the whole
 module (E1.7, E2.8, E2.9). Corrected again after piece 2 was built and read by several readers (Mark, 2026-12-29): 62
 days ahead instead of 7, the check asks for the day too, a failure is tried again by itself, and each opening makes its
-own reading. The same task at two times is two rows (D36 A).
+own reading. The same task at two times is two rows (D36 A), and tasks that repeat after
+completion are never merged (D37 A).
 
 ## Pieces, one after another
 
@@ -95,8 +96,8 @@ the same IDs, so an agenda test in there would count for the wrong map.
    lists open tasks that have left it, and that entry would win over the task's new day (E1.7). Finished items stay for
    the merge: a completed copy has to win over an older open one.
 5. Drop finished items and ideas, which leaves what is planned (R1). Mark look-only rows (R4), then keep one row per
-   repeating task (R3). Two rows are the same repeating task when title, interest id, `repeat`, `repeatAfter`
-   and `time` are all equal; two without a time count as equal (E3.7).
+   task that repeats on a schedule (R3). Two rows are the same scheduled task when title, interest id, `repeat` and
+   `time` are all equal; two without a time count as equal (E3.7). A task with `repeatAfter` is never merged (E3.9).
 6. Drop the note `overdue-days-pending`, which every reply carries and which is normal. Keep any other note once, however
    many replies carry it (E5.5). Showing it is E5.6, in piece 3.
 
@@ -235,7 +236,7 @@ Details that are easy to get wrong:
   files do not exist yet, so its tests call `readAgenda` directly.
 - **The invented Ivy** is `test-fixtures/fake-ivy.ts`, a function passed in as `IvyDeps.exec`. It gets the finished
   argument list, answers with Ivy's JSON from an invented dataset and remembers changes in memory. It is not a program:
-  one reading makes 102 calls, and 119 examples would start thousands of processes. That the adapter starts a real
+  one reading makes 102 calls, and 120 examples would start thousands of processes. That the adapter starts a real
   process is already tested in `src/lib/ivy.test.ts`.
 - **Unit tests** only where the end-to-end run cannot show it or would need a dataset per line: the repeat words (R9), the
   picker's date under two time zones (E16.4), at most 8 calls at a time (E2.8).
@@ -309,8 +310,9 @@ screen, the link that is sent, the check that is overdue after a minute. R15 and
 
 - **Done** (D55 A): E5.6, E9.6, E10.4, E10.5, E17.11 and E17.12 in the agenda map.
 - **Done** (D57 A, D58 A, D59 A): R18 reworded, R20 with E20.1 to E20.7, E13.4 and E13.5.
-- **Done** (Mark, 2026-12-29, after piece 2 was built): R2, R3, R11, R17 and R20 reworded; new E3.7, E3.8 (D36 A), E9.7, E11.7, E19.3 and E20.9 to
-  E20.14, E2.10; the 62 days and the 102 calls wherever an example names them.
+- **Done** (Mark, 2026-12-29, after piece 2 was built): R2, R3, R11, R17 and R20 reworded; new E2.10, E3.7,
+  E3.8 (D36 A), E3.9 (D37 A), E9.7, E11.7, E19.3 and E20.9 to E20.14; the 62 days and the 102 calls wherever an example
+  names them.
 - **First commit of piece 2:** adapter E1.6: `options: { since: "<token>" }` -> `--since=<token>`.
 - **First commit of piece 3:** adapter E1.7: `options: { on: "today" }` -> `--on=today`; `options: { to: "2027-05-14" }` ->
   `--to=2027-05-14`. Neither goes in earlier, because the adapter's ID check is green today and an example without a test turns it red.
@@ -418,7 +420,7 @@ Approval readiness: PASS. Checked D54 to D59, each answered by Mark in chat on 2
 - quantities: n/a: no amounts
 - periods-dates: Ivy's today from `status`, asked again by every check, whether it has ended from `day show` for today, days from `addDays()` in `src/agenda-day.ts` | check: test E2.4 with the Mac's clock set to another day, and tests E2.9 and E20.9
 - outcomes-repeats: every `IvyResult` kind other than `ok` ends the reading as that failure; reading again is always safe, and every reading is a new one | check: tests E5.1, E5.2 and E11.5
-- keys: a task by its id; a repeating task by title, interest id, repeat rule and time in `seriesKey()` | check: tests E2.2, E3.2, E3.4 and E3.7
+- keys: a task by its id; a task that repeats on a schedule by title, interest id, repeat rule and time in `seriesKey()`, one that repeats after completion by its id | check: tests E2.2, E3.2, E3.4, E3.7 and E3.9
 
 ### Module: src/agenda-day.ts
 - boundaries: `toIvyDay(date)` takes the picker's `Date` or null; null gives no day | check: test E16.5

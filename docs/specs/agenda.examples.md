@@ -30,7 +30,7 @@ Three words the rules share:
 
 - R1 [test]: A task is **planned** when it is open and on a day that has not ended. A day has ended when it is before Ivy's today, or is today and today is marked done. Only planned tasks are in the Agenda (D51 A). Every other rule uses this definition.
 - R2 [test]: Reading asks `status` first, then `changes` for a token (R20), then the index, then `task search` once for each letter a to z and digit 0 to 9, then `day show` for today and the 62 days after it: 102 calls. No two months are longer than 62 days, so everything up to two months away is read. The results are merged into one list with each task once (D39 A, D43 B). Which day is today is asked again by every check (R20).
-- R3 [test]: A repeating task is one row, at its earliest planned date (D40 A). Two tasks are the same repeating task when title, interest, repeat rule and time are all equal, because Ivy gives a series no id of its own (measured); two without a time count as equal (D36 A).
+- R3 [test]: A task that repeats on a schedule is one row, at its earliest planned date (D40 A). A task that repeats after completion always has a row of its own (D37 A). Two tasks are the same scheduled task when title, interest, repeat rule and time are all equal, because Ivy gives a series no id of its own (measured); two without a time count as equal (D36 A).
 - R4 [test]: A row is look-only when it repeats on a schedule, is on the day after tomorrow or later, and its id is in neither the index nor a search result (D43 B).
 - R5 [test]: Reading is all or nothing: one failed call and there is no list, only the failure (D50 A).
 - R6 [live]: The real Ivy's replies carry the fields these rules read. A read-only test in the everyday suite holds this; it asserts field names and types and never prints a title.
@@ -74,16 +74,17 @@ Three words the rules share:
 - E2.9: today is marked done in Ivy right after `status` has answered -> `Call the plumber`, on today, is not in the list.
 - E2.10: Ivy's today is 2026-12-01 -> `day show` runs up to and including 2027-02-01, exactly two months and 62 days away; `Change the filter`, every 2 months, calculated for that day, is in the list.
 
-### R3: one row per repeating task
+### R3: one row per scheduled task
 
 - E3.1: `Water the plants`, `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR`, on five of the next days -> one row, on 2026-12-29.
 - E3.2: `Stretch` every Friday in Health and `Stretch` every Friday in Garden -> two rows; the interest differs.
 - E3.3: `Pay the rent`, calculated for 2027-01-01 and stored for 2027-02-01 -> one row, on 2027-01-01, the earlier date, even though it is look-only.
-- E3.4: `Call the plumber` twice on 2026-12-30, neither repeating -> two rows; R3 is for repeating tasks only.
+- E3.4: `Call the plumber` twice on 2026-12-30, neither repeating -> two rows; only tasks that repeat on a schedule become one row.
 - E3.5: `Descale the kettle`, `repeatAfter` 3w, on 2027-01-08 -> one row on that day.
 - E3.6: `Stretch` every Friday in two interests that are both called Health -> two rows; they are two interests.
 - E3.7: `Take the pills`, every day, interest Health, once at 08:00 and once at 20:00 -> two rows on 2026-12-29, one for each time.
 - E3.8: `Take the pills`, every day at 08:00, only its date 2026-12-31 set to 09:00 -> two rows: 08:00 on 2026-12-29 and 09:00 on 2026-12-31. Known and accepted: a date with a time of its own has a row of its own (D36 A).
+- E3.9: `Replace the filter`, interest Home, 3 months after completion, stored for 2027-01-08 and for 2027-01-20 -> two rows; they are two tasks (D37 A).
 
 ### R4: which rows are look-only
 
