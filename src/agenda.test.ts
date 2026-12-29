@@ -11,7 +11,14 @@ import {
   fakeIvy as makeFakeIvy,
 } from "../test-fixtures/fake-ivy";
 import { type AgendaControl, agendaControl } from "./agenda-control";
-import { addDays, fitsSchedule, parseSchedule } from "./agenda-day";
+import {
+  addDays,
+  dayPicked,
+  fitsSchedule,
+  localMidnight,
+  parseSchedule,
+  type PickedDay,
+} from "./agenda-day";
 import {
   type AgendaReading,
   type AgendaRun,
@@ -19,7 +26,13 @@ import {
   type PlannedTask,
   readAgenda,
 } from "./agenda-read";
-import { type AgendaRow, type AgendaScreen, screenOf } from "./agenda-view";
+import {
+  type AgendaRow,
+  type AgendaScreen,
+  type Message,
+  type RowAction,
+  screenOf,
+} from "./agenda-view";
 import { IVY_APP, run } from "./lib/ivy";
 
 // Spec: docs/specs/agenda.examples.md. Every test name starts with its example ID and copies its expected values from
@@ -30,6 +43,8 @@ import { IVY_APP, run } from "./lib/ivy";
 
 /** `status`, `changes`, the index, 36 searches and 63 days. */
 const READING = 102;
+/** The first task of a dataset. */
+const PLUMBER_ID = "b0000000-0000-4000-8000-000000000001";
 /** The last day `day show` is asked for when Ivy's today is 2026-12-29: 62 days later. */
 const LAST_DAY = "2027-03-01";
 
@@ -88,15 +103,29 @@ function holdBack(): { hold: Promise<void>; release: () => void } {
 /** Every Agenda the running test has opened. */
 const opened: AgendaControl[] = [];
 
-/** Opens the Agenda, as Raycast does, and keeps every screen it shows. */
-function openAgenda(ivy: FakeIvy) {
-  const control = agendaControl(connect(ivy));
+/**
+ * Opens the Agenda, as Raycast does, and keeps every screen and every message it shows. `raycast` is what else it asked
+ * of Raycast, in that order.
+ */
+function openAgenda(ivy: FakeIvy, canOpen = true) {
+  const messages: Message[] = [];
+  const raycast: string[] = [];
+  const control = agendaControl(connect(ivy), {
+    showMessage: (message) => messages.push(message),
+    open: async (link, app) => {
+      raycast.push(`open ${link} with ${app}`);
+      if (!canOpen) throw new Error("made up: no such app");
+    },
+    closeWindow: async () => {
+      raycast.push("close the window");
+    },
+  });
   opened.push(control);
   const screen = () => screenOf(control.state());
   const screens: AgendaScreen[] = [screen()];
   control.subscribe(() => screens.push(screen()));
   control.start();
-  return { control, screen, screens };
+  return { control, screen, screens, messages, raycast };
 }
 
 /** Lets everything else run, without the clock: `setImmediate` is never faked here. */
@@ -180,8 +209,22 @@ const titlesIn = (screen: AgendaScreen) =>
 const projectFile = (name: string) =>
   readFile(join(process.cwd(), name), "utf8");
 
+/** The action of a row, as it is drawn right now. */
+function actionOn(screen: AgendaScreen, row: string, title: string): RowAction {
+  const found = rowsIn(screen)
+    .find((each) => each.title === row)
+    ?.actions.find((action) => action.title === title);
+  if (!found) throw new Error(`no "${title}" on ${row}`);
+  return found;
+}
+
+/** Every change Ivy was asked for. */
+const changesIn = (ivy: FakeIvy) =>
+  ivy.calls.filter((call) => /^task (complete|move) /.test(call));
+
 afterEach(async () => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   for (const control of opened.splice(0)) control.stop();
   // All readings share one queue, so no call of this test may still have a place in it when the next one starts.
   for (const release of releases.splice(0)) release();
@@ -543,6 +586,33 @@ describe("R2: where the tasks come from", () => {
     await settle();
 
     expect(ivy.calls).toHaveLength(1 + READING);
+  });
+
+  it("E2.8: a task is completed while 8 calls of a reading run -> the change waits for its turn too, and goes before the calls that were waiting", async () => {
+    holdClock();
+    const stamps: FakeTask = { title: "Buy stamps", day: "2026-12-30" };
+    const { control, screen, ivy } = await firstScreen({
+      tasks: [{ title: "Call the plumber", day: "2026-12-29" }, stamps],
+    });
+    await settle();
+    stamps.time = "14:00";
+    const { reached, releaseQ, releaseOthers } = holdQToX(ivy);
+    await vi.advanceTimersByTimeAsync(3000);
+    await reached;
+
+    control.press(actionOn(screen(), "Call the plumber", "Complete"));
+    await settle();
+    expect(changesIn(ivy)).toEqual([]);
+    releaseQ();
+    await until(() => changesIn(ivy).length === 1);
+    expect(ivy.calls[ivy.calls.indexOf("task search x", READING) + 1]).toBe(
+      changesIn(ivy)[0],
+    );
+    releaseOthers();
+    await until(() => !screen().loading);
+
+    expect(titlesIn(screen())).toEqual(["Buy stamps"]);
+    expect(ivy.mostAtOnce()).toBe(8);
   });
 
   it("E2.9: today is marked done right after status has answered -> Call the plumber, on today, is not in the list", async () => {
@@ -1310,6 +1380,60 @@ describe("R5: all or nothing", () => {
   });
 });
 
+describe("R5: Ivy's own remarks", () => {
+  const calendar = {
+    code: "calendar-not-authorized",
+    message: "Calendar events are left out.",
+  };
+
+  it("E5.6: a note calendar-not-authorized comes with the list -> one message with Ivy's words when the list first appears, and none after completing a task", async () => {
+    const { control, screen, messages, ivy } = await firstScreen({
+      notes: [
+        { code: "overdue-days-pending", message: "Some days are pending." },
+        calendar,
+      ],
+      tasks: [
+        { title: "Call the plumber", day: "2026-12-29" },
+        { title: "Buy stamps", day: "2026-12-30" },
+      ],
+    });
+    const note = { kind: "note", title: "Calendar events are left out." };
+    expect(messages).toEqual([note]);
+
+    control.press(actionOn(screen(), "Call the plumber", "Complete"));
+    await until(() => !screen().loading);
+
+    expect(ivy.calls).toHaveLength(READING + 1 + READING);
+    expect(messages.map((message) => message.title)).toEqual([
+      note.title,
+      "Completed: Call the plumber",
+    ]);
+  });
+
+  it("E5.6: two such notes -> one message with both; the next opening shows it again, a failed reading shows none", async () => {
+    const dataset: FakeDataset = {
+      access: "off",
+      notes: [calendar, { code: "made-up", message: "Two\nlines." }],
+    };
+    const { control, screen, messages } = await firstScreen(dataset);
+    expect(messages).toEqual([]);
+
+    dataset.access = "on";
+    control.tryAgain();
+    await until(() => !screen().loading);
+    const both = {
+      kind: "note",
+      title: "Calendar events are left out. Two lines.",
+    };
+    expect(messages).toEqual([both]);
+
+    control.stop();
+    control.start();
+    await until(() => !screen().loading);
+    expect(messages).toEqual([both, both]);
+  });
+});
+
 describe("R7: sections", () => {
   it("E7.1: tasks on 2026-12-29, 2026-12-30 and 2027-05-14 only -> three sections in that order", async () => {
     const { screen } = await firstScreen({
@@ -1478,7 +1602,11 @@ describe("R8: a row", () => {
     const lookOnlyRow = await onlyRow({ ...stretch, calculated: true });
     const otherRow = await onlyRow(stretch);
 
-    expect(lookOnlyRow).toEqual(otherRow);
+    const looks = ({ id, title, keywords, marks }: AgendaRow) => ({
+      ...{ id, title, keywords, marks },
+    });
+    expect(looks(lookOnlyRow)).toEqual(looks(otherRow));
+    expect(lookOnlyRow.actions).not.toEqual(otherRow.actions);
   });
 });
 
@@ -1898,6 +2026,595 @@ describe("R11: loading, empty and failed", () => {
   });
 });
 
+/** Midnight on this Mac, as the date picker returns it. */
+const picked = (year: number, month: number, date: number) =>
+  new Date(year, month - 1, date);
+
+describe("R12: the actions and their keys", () => {
+  const ALL = [
+    "Open in Ivy",
+    "Complete",
+    "Complete on…",
+    "Move to a Day",
+    "Move to Tomorrow",
+    "Move to Ideas",
+  ];
+  const without = (title: string) => ALL.filter((each) => each !== title);
+
+  async function actionsOf(task: FakeTask, dayState = "planning") {
+    const { screen } = await firstScreen({ dayState, tasks: [task] });
+    return rowsIn(screen())[0].actions;
+  }
+  const titlesOf = async (...given: Parameters<typeof actionsOf>) =>
+    (await actionsOf(...given)).map((action) => action.title);
+  const passport = { title: "Renew the passport", day: "2027-05-14" };
+  const plumber = { title: "Call the plumber", day: "2026-12-29" };
+
+  it("E12.1: a row on 2027-05-14 -> the six actions in their order, with their keys", async () => {
+    const actions = await actionsOf(passport);
+
+    // Return and Command+Return come from the first two places.
+    expect(actions.map(({ title, shortcut }) => [title, shortcut])).toEqual([
+      ["Open in Ivy", undefined],
+      ["Complete", undefined],
+      ["Complete on…", { modifiers: ["cmd", "shift"], key: "enter" }],
+      ["Move to a Day", { modifiers: ["cmd"], key: "s" }],
+      ["Move to Tomorrow", { modifiers: ["cmd"], key: "t" }],
+      ["Move to Ideas", { modifiers: ["cmd"], key: "i" }],
+    ]);
+  });
+
+  it("E12.1: agenda.tsx -> draws a row's actions in that order with their title and key, and hands each press on", async () => {
+    const command = await projectFile("src/agenda.tsx");
+
+    expect(command).toMatch(
+      /actions=\{\s+<ActionPanel>\s+\{row\.actions\.map\(\(action\) => drawAction\(action, press\)\)\}\s+<\/ActionPanel>\s+\}/,
+    );
+    expect(command).toMatch(
+      /<Action\.PickDate\s+key=\{name\}\s+title=\{title\}\s+icon=\{icon\}\s+shortcut=\{shortcut\}\s+type=\{Action\.PickDate\.Type\.Date\}\s+min=\{action\.min\}\s+max=\{action\.max\}\s+onChange=\{\(date\) => press\(action, date\)\}\s+\/>/,
+    );
+    expect(command).toMatch(
+      /<Action\s+key=\{name\}\s+title=\{title\}\s+icon=\{icon\}\s+shortcut=\{shortcut\}\s+onAction=\{\(\) => press\(action\)\}\s+\/>/,
+    );
+  });
+
+  it("E12.2: a row on tomorrow -> the same without Move to Tomorrow", async () => {
+    expect(await titlesOf({ title: "Buy stamps", day: "2026-12-30" })).toEqual(
+      without("Move to Tomorrow"),
+    );
+  });
+
+  it("E12.3: a look-only row -> Open in Ivy only", async () => {
+    expect(
+      await titlesOf({
+        title: "Stretch",
+        day: "2027-01-01",
+        repeat: FRIDAYS,
+        calculated: true,
+      }),
+    ).toEqual(["Open in Ivy"]);
+  });
+
+  it("E12.4: Call the plumber, on today, and today is planning -> all six", async () => {
+    expect(await titlesOf(plumber, "planning")).toEqual(ALL);
+  });
+
+  it("E12.5: Call the plumber, on today, and today is going -> no Complete on…", async () => {
+    expect(await titlesOf(plumber, "going")).toEqual(without("Complete on…"));
+  });
+
+  it("E12.6: today is going, or done, a row on 2027-05-14 -> all six", async () => {
+    expect(await titlesOf(passport, "going")).toEqual(ALL);
+    expect(await titlesOf(passport, "done")).toEqual(ALL);
+  });
+});
+
+describe("R13: Open in Ivy", () => {
+  const LINK = `open deeplink://action/${PLUMBER_ID} with Ivy`;
+  const open = (task: FakeTask) => firstScreen({ tasks: [task] });
+  const plumber = { title: "Call the plumber", day: "2026-12-29" };
+
+  it("E13.1, E13.2: Return on a task -> its own link goes to Ivy by name, then Raycast closes; no message and no call to Ivy's command line", async () => {
+    const { control, screen, raycast, messages, ivy } = await open(plumber);
+
+    control.press(actionOn(screen(), "Call the plumber", "Open in Ivy"));
+    await settle();
+
+    expect(raycast).toEqual([LINK, "close the window"]);
+    expect(messages).toEqual([]);
+    expect(ivy.calls).toHaveLength(READING);
+  });
+
+  it("E13.3: Return on a look-only row -> the same link is sent", async () => {
+    const { control, screen, raycast } = await open({
+      title: "Stretch",
+      day: "2027-01-01",
+      repeat: FRIDAYS,
+      calculated: true,
+    });
+
+    control.press(actionOn(screen(), "Stretch", "Open in Ivy"));
+    await settle();
+
+    expect(raycast).toEqual([LINK, "close the window"]);
+  });
+
+  it("E13.4: Raycast is opened again after Return -> its main screen, whatever its own setting says; opening the Agenda reads everything again", async () => {
+    // Raycast's part: agenda.tsx closes the window in the one way that ends the command at once.
+    expect(await projectFile("src/agenda.tsx")).toMatch(
+      /closeWindow: \(\) =>\s+closeMainWindow\(\{ popToRootType: PopToRootType\.Immediate \}\)/,
+    );
+
+    const task: FakeTask = { ...plumber };
+    const { control, screen, ivy } = await open(task);
+    control.press(actionOn(screen(), "Call the plumber", "Open in Ivy"));
+    await settle();
+    control.stop();
+    task.title = "Call the electrician";
+    const second = openAgenda(ivy);
+    await until(() => !second.screen().loading);
+
+    expect(titlesIn(second.screen())).toEqual(["Call the electrician"]);
+    expect(ivy.calls).toHaveLength(2 * READING);
+  });
+
+  it("E13.5: Ivy cannot be opened -> Ivy could not be opened.; the window and the list stay, and the next action works", async () => {
+    const ivy = fakeIvy({ tasks: [plumber] });
+    const { control, screen, raycast, messages } = openAgenda(ivy, false);
+    await until(() => !screen().loading);
+
+    control.press(actionOn(screen(), "Call the plumber", "Open in Ivy"));
+    await settle();
+
+    expect(raycast).toEqual([LINK]);
+    expect(messages).toEqual([
+      { kind: "failure", title: "Ivy could not be opened." },
+    ]);
+    expect(titlesIn(screen())).toEqual(["Call the plumber"]);
+
+    control.press(actionOn(screen(), "Call the plumber", "Complete"));
+    await until(() => !screen().loading);
+    expect(changesIn(ivy)).toHaveLength(1);
+  });
+});
+
+/** One open list with the task of most examples, and the one far away. */
+async function openTwo(more: FakeDataset = {}) {
+  const plumber: FakeTask = { title: "Call the plumber", day: "2026-12-29" };
+  const passport: FakeTask = {
+    title: "Renew the passport",
+    day: "2027-05-14",
+  };
+  const agenda = await firstScreen({ tasks: [plumber, passport], ...more });
+  /** Presses the action on the row and waits until the list has been read again. */
+  const press = async (row: string, action: string, date?: Date | null) => {
+    agenda.control.press(actionOn(agenda.screen(), row, action), date);
+    await until(() => !agenda.screen().loading);
+    await settle();
+  };
+  const said = () => agenda.messages.map((message) => message.title);
+  return { ...agenda, plumber, passport, press, said };
+}
+const PASSPORT_ID = "b0000000-0000-4000-8000-000000000002";
+
+describe("R14: Complete", () => {
+  it("E14.1: Call the plumber, on today -> task complete without --on; completed, on 2026-12-29", async () => {
+    const { press, ivy, plumber, passport } = await openTwo();
+
+    await press("Call the plumber", "Complete");
+
+    expect(changesIn(ivy)).toEqual([`task complete ${PLUMBER_ID}`]);
+    expect(plumber).toMatchObject({ state: "completed", day: "2026-12-29" });
+    expect(passport.state).toBeUndefined();
+  });
+
+  it("E14.2: Renew the passport, on 2027-05-14 -> task complete without --on; completed, still on that day, and in the journal on 2026-12-29 at the time it was done", async () => {
+    const { press, ivy, plumber, passport } = await openTwo();
+
+    await press("Renew the passport", "Complete");
+
+    expect(changesIn(ivy)).toEqual([`task complete ${PASSPORT_ID}`]);
+    expect(passport).toMatchObject({ state: "completed", day: "2027-05-14" });
+    expect(passport.doneAt).toMatch(/^2026-12-29T(?!12:00)/);
+    expect(plumber.state).toBeUndefined();
+  });
+
+  it("E14.3: today is still planning, or going -> the same", async () => {
+    for (const dayState of ["planning", "going"]) {
+      const { press, ivy, plumber, said } = await openTwo({ dayState });
+
+      await press("Call the plumber", "Complete");
+
+      expect(changesIn(ivy), dayState).toEqual([`task complete ${PLUMBER_ID}`]);
+      expect(plumber.state, dayState).toBe("completed");
+      expect(said(), dayState).toEqual(["Completed: Call the plumber"]);
+    }
+  });
+});
+
+describe("R15: Complete on…", () => {
+  it.each([
+    ["E15.1: Renew the passport, pick today", 2026, 12, 29, "2026-12-29"],
+    ["E15.4: Renew the passport, pick 28 Dec", 2026, 12, 28, "2026-12-28"],
+  ] as const)(
+    "%s -> task complete with --on that day; completed, still on 2027-05-14, and in the journal on the day picked at 12:00",
+    async (_, year, month, date, day) => {
+      const { press, ivy, passport, screen } = await openTwo();
+
+      await press(
+        "Renew the passport",
+        "Complete on…",
+        picked(year, month, date),
+      );
+
+      expect(changesIn(ivy)).toEqual([
+        `task complete --on=${day} ${PASSPORT_ID}`,
+      ]);
+      expect(passport).toMatchObject({ state: "completed", day: "2027-05-14" });
+      expect(passport.doneAt).toContain(`${day}T12:00`);
+      expect(titlesIn(screen())).toEqual(["Call the plumber"]);
+    },
+  );
+
+  it("E15.2: the picker -> offers no day after Ivy's today, also when the Mac is a day ahead", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 30, 1, 0) });
+    const { screen } = await openTwo();
+
+    const action = actionOn(screen(), "Renew the passport", "Complete on…");
+
+    expect(action).toMatchObject({
+      kind: "pick",
+      max: picked(2026, 12, 29),
+    });
+    expect(action).not.toHaveProperty("min");
+  });
+
+  it("E15.3: the day is begun while the picker is open, so Ivy refuses the day picked with day-going -> Ivy's own message, and the task is unchanged", async () => {
+    const dataset: FakeDataset = {
+      tasks: [{ title: "Call the plumber", day: "2026-12-29" }],
+    };
+    const { control, screen, messages, ivy } = await firstScreen(dataset);
+    const action = actionOn(screen(), "Call the plumber", "Complete on…");
+    dataset.dayState = "going";
+
+    // Once before the list knows, and once when the action has gone from the row already.
+    for (const time of [1, 2]) {
+      control.press(action, picked(2026, 12, 28));
+      await until(() => !screen().loading);
+
+      expect(changesIn(ivy)).toHaveLength(time);
+      expect(messages).toHaveLength(time);
+      expect(messages.at(-1)).toEqual({
+        kind: "failure",
+        title: "Its day is going.",
+      });
+      expect(titlesIn(screen())).toEqual(["Call the plumber"]);
+      expect(rowsIn(screen())[0].actions.map(({ name }) => name)).not.toContain(
+        "completeOn",
+      );
+    }
+    expect(dataset.tasks?.[0].state).toBeUndefined();
+  });
+});
+
+describe("R16: moving", () => {
+  it("E16.1: Move to a Day, pick 14 May 2027 -> task move with --to=2027-05-14; the picker offers no day before Ivy's today", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 30, 1, 0) });
+    const { press, screen, ivy, plumber } = await openTwo();
+    const action = actionOn(screen(), "Call the plumber", "Move to a Day");
+    expect(action).toMatchObject({ kind: "pick", min: picked(2026, 12, 29) });
+    expect(action).not.toHaveProperty("max");
+
+    await press("Call the plumber", "Move to a Day", picked(2027, 5, 14));
+
+    expect(changesIn(ivy)).toEqual([`task move --to=2027-05-14 ${PLUMBER_ID}`]);
+    expect(plumber.day).toBe("2027-05-14");
+  });
+
+  it("E16.2: Move to Tomorrow -> task move with --to=tomorrow", async () => {
+    const { press, ivy, passport } = await openTwo();
+
+    await press("Renew the passport", "Move to Tomorrow");
+
+    expect(changesIn(ivy)).toEqual([`task move --to=tomorrow ${PASSPORT_ID}`]);
+    expect(passport.day).toBe("2026-12-30");
+  });
+
+  it("E16.3: Move to Ideas -> task move with --to=ideas", async () => {
+    const { press, ivy, passport } = await openTwo();
+
+    await press("Renew the passport", "Move to Ideas");
+
+    expect(changesIn(ivy)).toEqual([`task move --to=ideas ${PASSPORT_ID}`]);
+    expect(passport.day).toBeUndefined();
+  });
+
+  it.each([
+    ["Europe/Berlin", -120],
+    ["America/Los_Angeles", 420],
+  ])(
+    "E16.4: the Mac is in %s and the picker returns midnight on 14 May -> 2027-05-14",
+    (zone, offset) => {
+      vi.stubEnv("TZ", zone);
+      const midnight = new Date(2027, 4, 14);
+      // Otherwise the time zone was not changed, and this would show nothing.
+      expect(midnight.getTimezoneOffset()).toBe(offset);
+
+      expect(dayPicked(midnight)).toBe("2027-05-14");
+      expect(localMidnight("2027-05-14")).toEqual(midnight);
+    },
+  );
+
+  it("E16.4: a day that was not picked -> does not compile as a PickedDay", () => {
+    // @ts-expect-error only isPickedDay makes one
+    const forged: PickedDay = "2027-05-14";
+
+    expect(forged).toBe("2027-05-14");
+  });
+
+  it.each([
+    ["no date", null],
+    ["a date that is none", new Date(NaN)],
+    ["a year Ivy has no way to write", new Date(12027, 4, 14)],
+  ])("E16.5: the picker gives %s -> no call is made", async (_, date) => {
+    for (const title of ["Move to a Day", "Complete on…"]) {
+      const { control, screen, ivy, messages } = await openTwo();
+
+      control.press(actionOn(screen(), "Call the plumber", title), date);
+      await settle();
+
+      expect(ivy.calls).toHaveLength(READING);
+      expect(messages).toEqual([]);
+      expect(screen().loading).toBe(false);
+    }
+  });
+});
+
+describe("R17: after an action", () => {
+  const COMPLETE = `task complete ${PLUMBER_ID}`;
+
+  it("E17.1, E17.9: Complete on Call the plumber -> Completed: Call the plumber; the old rows stay with the loading bar while the list is read again, then the row is gone", async () => {
+    const { press, screens, messages, ivy } = await openTwo();
+    const before = screens.length;
+
+    await press("Call the plumber", "Complete");
+
+    expect(messages).toEqual([
+      { kind: "success", title: "Completed: Call the plumber" },
+    ]);
+    expect(ivy.calls.slice(READING)).toHaveLength(1 + READING);
+    expect(ivy.calls[READING]).toBe(COMPLETE);
+    expect(
+      screens.slice(before).map((each) => [each.loading, titlesIn(each)]),
+    ).toEqual([
+      [true, ["Call the plumber", "Renew the passport"]],
+      [false, ["Renew the passport"]],
+    ]);
+  });
+
+  it("E17.1: a reading is already running, and has today's old answer -> it is dropped, and the row is gone after a new one", async () => {
+    holdClock();
+    const { control, screen, screens, ivy, passport } = await openTwo();
+    await settle();
+    passport.time = "14:00";
+    const { hold, release } = holdBack();
+    ivy.on(`day show ${LAST_DAY}`, { hold });
+    await pass(3000);
+    expect(ivy.calls).toHaveLength(READING + 2 + READING);
+    expect(screen().loading).toBe(true);
+    const before = screens.length;
+
+    control.press(actionOn(screen(), "Call the plumber", "Complete"));
+    await until(() => changesIn(ivy).length === 1);
+    ivy.on(`day show ${LAST_DAY}`, {});
+    release();
+    await until(() => !screen().loading);
+
+    expect(ivy.calls.slice(ivy.calls.indexOf(COMPLETE) + 1)).toHaveLength(
+      READING,
+    );
+    expect(titlesIn(screen())).toEqual(["Renew the passport"]);
+    expect(screens.slice(before).filter((each) => !each.loading)).toHaveLength(
+      1,
+    );
+  });
+
+  it("E17.2: Move to a Day, 14 May 2027 -> Moved to Fri 14 May 2027: Call the plumber; the row is in that section", async () => {
+    const { press, screen, said } = await openTwo();
+
+    await press("Call the plumber", "Move to a Day", picked(2027, 5, 14));
+
+    expect(said()).toEqual(["Moved to Fri 14 May 2027: Call the plumber"]);
+    expect(
+      sectionsIn(screen()).map(({ heading, rows }) => [heading, rows.length]),
+    ).toEqual([["Fri 14 May 2027", 2]]);
+  });
+
+  it("E17.3: Move to Ideas -> Moved to Ideas: Call the plumber; the row is gone", async () => {
+    const { press, screen, said } = await openTwo();
+
+    await press("Call the plumber", "Move to Ideas");
+
+    expect(said()).toEqual(["Moved to Ideas: Call the plumber"]);
+    expect(titlesIn(screen())).toEqual(["Renew the passport"]);
+  });
+
+  it("E17.4: completing today's Water the plants, every weekday -> after reading again its row is on tomorrow", async () => {
+    const plants = (day: string): FakeTask => ({
+      title: "Water the plants",
+      repeat: WEEKDAYS,
+      day,
+      calculated: day !== "2026-12-29",
+    });
+    const { press, screen } = await openTwo({
+      tasks: ["2026-12-29", "2026-12-30", "2026-12-31"].map(plants),
+    });
+    const headings = () => sectionsIn(screen()).map(({ heading }) => heading);
+    expect(headings()).toEqual(["Today · Tue 29 Dec"]);
+
+    await press("Water the plants", "Complete");
+
+    expect(headings()).toEqual(["Tomorrow · Wed 30 Dec"]);
+  });
+
+  it("E17.5: the task was deleted in Ivy meanwhile -> Ivy's own message, and the list is read again", async () => {
+    const tasks: FakeTask[] = [
+      { title: "Call the plumber", day: "2026-12-29" },
+      { title: "Buy stamps", day: "2026-12-30" },
+    ];
+    const { press, screen, messages, ivy } = await openTwo({ tasks });
+    tasks.shift();
+
+    await press("Call the plumber", "Complete");
+
+    expect(messages).toEqual([{ kind: "failure", title: "Nothing matches." }]);
+    expect(ivy.calls).toHaveLength(READING + 1 + READING);
+    expect(titlesIn(screen())).toEqual(["Buy stamps"]);
+  });
+
+  it("E17.5: Ivy says no in several lines -> the first is the message, the others behind it on one line", async () => {
+    const { press, messages, ivy } = await openTwo();
+    ivy.on(COMPLETE, {
+      refuse: { code: "made-up", message: "Not now.\nBecause.\n  Try later." },
+    });
+
+    await press("Call the plumber", "Complete");
+
+    expect(messages).toEqual([
+      { kind: "failure", title: "Not now.", detail: "Because. Try later." },
+    ]);
+  });
+
+  it("E17.6: Ivy never answers a change -> Not confirmed. The list shows what Ivy has now., once the list has been read again and not before", async () => {
+    const { control, screen, messages, ivy } = await openTwo();
+    // Ivy made the change all the same; only its answer never came.
+    ivy.on(COMPLETE, { timeOut: true });
+    const { hold, release } = holdBack();
+    ivy.on(`day show ${LAST_DAY}`, { hold });
+
+    control.press(actionOn(screen(), "Call the plumber", "Complete"));
+    await settle();
+    expect(ivy.calls).toHaveLength(READING + 1 + READING);
+    expect(messages).toEqual([]);
+    release();
+    await until(() => !screen().loading);
+    await settle();
+
+    expect(messages).toEqual([
+      {
+        kind: "failure",
+        title: "Not confirmed. The list shows what Ivy has now.",
+      },
+    ]);
+    expect(titlesIn(screen())).toEqual(["Renew the passport"]);
+    expect(changesIn(ivy)).toHaveLength(1);
+  });
+
+  it("E17.6: Ivy never answers a change, and reading again fails too -> the failure screen, and no word about a list", async () => {
+    const { press, screen, messages, ivy } = await openTwo();
+    ivy.on(COMPLETE, { timeOut: true });
+    ivy.on("status", { timeOut: true });
+
+    await press("Call the plumber", "Complete");
+
+    expect(screen().kind).toBe("failed");
+    expect(messages).toEqual([]);
+  });
+
+  it("E17.7: the change is saved but sync is pending -> Completed (this Mac only): Call the plumber, and the same for a move", async () => {
+    const { press, said, ivy } = await openTwo();
+    ivy.on(COMPLETE, { sync: "pending" });
+    ivy.on(`task move --to=ideas ${PASSPORT_ID}`, { sync: "pending" });
+
+    await press("Call the plumber", "Complete");
+    await press("Renew the passport", "Move to Ideas");
+
+    expect(said()).toEqual([
+      "Completed (this Mac only): Call the plumber",
+      "Moved to Ideas (this Mac only): Renew the passport",
+    ]);
+  });
+
+  it("E17.8: a second action before the list has been read again -> ignored, while the change runs and while the list is read; the next one after that works", async () => {
+    const { control, screen, raycast, ivy, press, plumber, passport } =
+      await openTwo();
+    const write = holdBack();
+    const reading = holdBack();
+    ivy.on(COMPLETE, { hold: write.hold });
+    ivy.on(`day show ${LAST_DAY}`, { hold: reading.hold });
+    const pressAll = () => {
+      control.press(actionOn(screen(), "Call the plumber", "Complete"));
+      control.press(actionOn(screen(), "Renew the passport", "Complete"));
+      control.press(actionOn(screen(), "Renew the passport", "Open in Ivy"));
+      control.press(
+        actionOn(screen(), "Renew the passport", "Move to a Day"),
+        picked(2027, 5, 15),
+      );
+    };
+
+    // All in one go, before anything could answer.
+    pressAll();
+    await settle();
+    pressAll();
+    write.release();
+    await settle();
+    expect(ivy.calls).toHaveLength(READING + 1 + READING);
+    pressAll();
+    reading.release();
+    await until(() => !screen().loading);
+    await settle();
+
+    expect(changesIn(ivy)).toEqual([COMPLETE]);
+    expect(raycast).toEqual([]);
+    expect(plumber.state).toBe("completed");
+    expect(passport.state).toBeUndefined();
+
+    await press("Renew the passport", "Complete");
+    expect(passport.state).toBe("completed");
+  });
+
+  it("E17.10: the action worked but reading again fails -> its message, then the failure screen instead of the old rows; once Ivy answers, actions work again", async () => {
+    const { control, press, screen, said, ivy } = await openTwo();
+    ivy.on("task search q", { timeOut: true });
+
+    await press("Call the plumber", "Complete");
+
+    expect(said()).toEqual(["Completed: Call the plumber"]);
+    expect(screen()).toMatchObject({
+      kind: "failed",
+      title: "Ivy did not answer in time.",
+    });
+
+    ivy.on("task search q", {});
+    control.tryAgain();
+    await until(() => !screen().loading);
+    await press("Renew the passport", "Complete");
+    expect(said()).toHaveLength(2);
+  });
+
+  it("E17.11: Move to Tomorrow on Call the plumber, today 2026-12-29 -> Moved to Wed 30 Dec: Call the plumber", async () => {
+    const { press, said } = await openTwo();
+
+    await press("Call the plumber", "Move to Tomorrow");
+
+    expect(said()).toEqual(["Moved to Wed 30 Dec: Call the plumber"]);
+  });
+
+  it("E17.12: Complete on…, 28 Dec picked, on Renew the passport -> Completed on Mon 28 Dec: Renew the passport", async () => {
+    const { press, said } = await openTwo();
+
+    await press("Renew the passport", "Complete on…", picked(2026, 12, 28));
+
+    expect(said()).toEqual(["Completed on Mon 28 Dec: Renew the passport"]);
+  });
+
+  it("E17.1, E17.5, E5.6: agenda.tsx -> shows each message with its detail, a failure as one", async () => {
+    expect(await projectFile("src/agenda.tsx")).toMatch(
+      /kind === "failure" \? Toast\.Style\.Failure : Toast\.Style\.Success;\s+void showToast\(\{ style, title, message: detail \}\)/,
+    );
+  });
+});
+
 describe("R19: saying what can be missing", () => {
   // Line breaks in the README are only layout.
   const readme = async () =>
@@ -2158,6 +2875,103 @@ describe("R20: an open list keeps up with Ivy", () => {
     release();
   });
 
+  it("E20.5: an action is running -> no check until it and the reading after it are done", async () => {
+    const { control, screen, ivy } = await openList();
+    const write = holdBack();
+    const reading = holdBack();
+    ivy.on(`task complete ${PLUMBER_ID}`, { hold: write.hold });
+    ivy.on(`day show ${LAST_DAY}`, { hold: reading.hold });
+
+    control.press(actionOn(screen(), "Call the plumber", "Complete"));
+    // Below 15 seconds: there the change would run out of time.
+    await pass(14_000);
+    expect(ivy.calls).toHaveLength(READING + 1);
+    write.release();
+    await settle();
+    await pass(9000);
+    expect(ivy.calls).toHaveLength(READING + 1 + READING);
+    expect(checksIn(ivy)).toEqual([]);
+    reading.release();
+    await settle();
+
+    await pass(3000);
+    expect(ivy.calls.slice(-2)).toEqual(["status", "changes --since=token-2"]);
+  });
+
+  /** An open list, and the date picker of Move to a Day open for Call the plumber. */
+  async function openPicker() {
+    const agenda = await openList();
+    const action = actionOn(
+      agenda.screen(),
+      "Call the plumber",
+      "Move to a Day",
+    );
+    const pick = () => agenda.control.press(action, new Date(2027, 4, 14));
+    return { ...agenda, pick };
+  }
+
+  it("E20.6: the date picker is open for Call the plumber, which is moved in Ivy meanwhile, then a day is picked -> nothing is changed, and Changed in Ivy meanwhile: Call the plumber", async () => {
+    // Moved to another day, and to Ideas.
+    for (const day of ["2026-12-31", undefined]) {
+      const { screen, messages, ivy, plumber, pick } = await openPicker();
+      plumber.day = day;
+      await pass(3000);
+      const before = ivy.calls.length;
+
+      pick();
+      await settle();
+
+      expect(messages).toEqual([
+        {
+          kind: "failure",
+          title: "Changed in Ivy meanwhile: Call the plumber",
+        },
+      ]);
+      expect(ivy.calls).toHaveLength(before);
+      expect(plumber.day).toBe(day);
+      expect(screen().loading).toBe(false);
+    }
+  });
+
+  it("E20.6: another task is changed in Ivy while the picker is open -> the day picked counts, for the task it was opened for", async () => {
+    const { messages, ivy, dataset, plumber, pick } = await openPicker();
+    // The rows move: another task takes the first place.
+    dataset.tasks?.unshift({
+      title: "Feed the cat",
+      day: "2026-12-29",
+      id: "d0000000-0000-4000-8000-000000000009",
+    });
+    await pass(3000);
+
+    pick();
+    await settle();
+
+    expect(changesIn(ivy)).toEqual([`task move --to=2027-05-14 ${PLUMBER_ID}`]);
+    expect(plumber.day).toBe("2027-05-14");
+    expect(messages.map((message) => message.title)).toEqual([
+      "Moved to Fri 14 May 2027: Call the plumber",
+    ]);
+  });
+
+  it("E20.6: reading Ivy has failed behind the open picker, then a day is picked -> nothing is changed, and a message says so and why", async () => {
+    const { messages, ivy, dataset, plumber, pick } = await openPicker();
+    dataset.access = "off";
+    await pass(3000);
+
+    pick();
+    await settle();
+
+    expect(changesIn(ivy)).toEqual([]);
+    expect(plumber.day).toBe("2026-12-29");
+    expect(messages).toEqual([
+      {
+        kind: "failure",
+        title: "Not changed: Call the plumber",
+        detail: "Turn on Command-Line Access in Ivy › Settings › General",
+      },
+    ]);
+  });
+
   it("E20.7: Ivy changes while the list is still being read -> the next check finds it", async () => {
     holdClock();
     const plumber: FakeTask = { title: "Call the plumber", day: "2026-12-29" };
@@ -2252,6 +3066,45 @@ describe("R20: an open list keeps up with Ivy", () => {
     await pass(60_000);
 
     expect(ivy.calls).toHaveLength(READING);
+  });
+
+  it("E20.8: it is closed in the middle of a change -> the change is made, but no message, no reading and no further action", async () => {
+    const { control, screen, screens, messages, ivy, plumber } =
+      await openList();
+    const { hold, release } = holdBack();
+    ivy.on(`task complete ${PLUMBER_ID}`, { hold });
+    const complete = actionOn(screen(), "Call the plumber", "Complete");
+    control.press(complete);
+    await settle();
+    const shown = screens.length;
+
+    control.stop();
+    release();
+    await settle();
+    control.press(complete);
+    await pass(60_000);
+
+    expect(plumber.state).toBe("completed");
+    expect(ivy.calls).toHaveLength(READING + 1);
+    expect(messages).toEqual([]);
+    expect(screens).toHaveLength(shown);
+  });
+
+  it("E20.8: it is closed while a change still waits for its turn -> the change never starts", async () => {
+    const { control, screen, ivy, plumber } = await openList();
+    plumber.time = "14:00";
+    const { reached, releaseQ, releaseOthers } = holdQToX(ivy);
+    await vi.advanceTimersByTimeAsync(3000);
+    await reached;
+    control.press(actionOn(screen(), "Call the plumber", "Complete"));
+
+    control.stop();
+    releaseQ();
+    releaseOthers();
+    await settle();
+
+    expect(changesIn(ivy)).toEqual([]);
+    expect(plumber.state).toBeUndefined();
   });
 
   it("E20.8: Try Again after closing -> no reading", async () => {
@@ -2502,6 +3355,28 @@ describe("R20: an open list keeps up with Ivy", () => {
       await pass(1);
       expect(ivy.calls.length - tries, `after ${seconds} s`).toBe(1);
     }
+  });
+});
+
+describe("R20: Begin Day", () => {
+  it("E20.15: Begin Day is pressed in Ivy while the list is open, and the token stays the same -> at most 5 seconds later Call the plumber, on today, has no Complete on… any more", async () => {
+    holdClock();
+    const dataset: FakeDataset = {
+      tasks: [{ title: "Call the plumber", day: "2026-12-29" }],
+    };
+    const { screen, ivy } = await firstScreen(dataset);
+    const titles = () =>
+      rowsIn(screen())[0].actions.map((action) => action.title);
+    expect(titles()).toContain("Complete on…");
+
+    dataset.dayState = "going";
+    await pass(5000);
+
+    expect(titles()).not.toContain("Complete on…");
+    // The token alone would not have shown it, and one reading is enough.
+    await pass(3000);
+    expect(ivy.calls.slice(-2)).toEqual(["status", "changes --since=token-1"]);
+    expect(ivy.calls).toHaveLength(READING + 1 + READING + 2);
   });
 });
 

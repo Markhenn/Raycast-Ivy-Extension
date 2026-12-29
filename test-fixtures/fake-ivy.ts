@@ -59,6 +59,8 @@ export interface FakeBehaviour {
   edit?: (data: FakeData) => void;
   /** Ivy says no, in these words. */
   refuse?: { code: string; message: string; hint?: string };
+  /** What the reply to a change says about where it went, instead of "app". */
+  sync?: string;
   /** Remarks only this reply carries, instead of the dataset's. */
   notes?: FakeDataset["notes"];
   /** Runs right after the answer was taken from the dataset: a change made in Ivy during the reading. */
@@ -441,7 +443,12 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
         // Through JSON, so what is undefined is left out and nothing is shared with the dataset.
         const { data, sync } = JSON.parse(JSON.stringify(answer(args)));
         behaviour.edit?.(data);
-        const envelope = { data, notes, ok: true, sync };
+        const envelope = {
+          data,
+          notes,
+          ok: true,
+          sync: behaviour.sync ?? sync,
+        };
         reply = { stdout: JSON.stringify(envelope), exit: 0 };
       } catch (failure) {
         if (!(failure instanceof IvyError)) throw failure;

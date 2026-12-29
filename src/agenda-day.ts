@@ -38,8 +38,8 @@ function weekdayOf(day: string): number {
   return new Date(Date.UTC(year, month - 1, date)).getUTCDay();
 }
 
-/** `Thu 31 Dec`, with the year when it is not today's (E7.2). */
-function dayName(day: string, today: string): string {
+/** `Thu 31 Dec`, with the year when it is not today's (E7.2, E17.2). */
+export function dayName(day: string, today: string): string {
   const [year, month, date] = day.split("-").map(Number);
   const name = `${WEEKDAYS[weekdayOf(day)]} ${date} ${MONTHS[month - 1]}`;
   return day.slice(0, 4) === today.slice(0, 4) ? name : `${name} ${year}`;
@@ -50,6 +50,34 @@ export function dayHeading(day: string, today: string): string {
   const name = dayName(day, today);
   if (day === today) return `Today · ${name}`;
   return day === addDays(today, 1) ? `Tomorrow · ${name}` : name;
+}
+
+/** The start of `day` on this Mac: how Raycast's date picker wants its limits. */
+export function localMidnight(day: string): Date {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(year, month - 1, date);
+}
+
+/** A day Mark picked. Only `isPickedDay` makes one: the symbol is not exported and never set. */
+declare const checkedPick: unique symbol;
+export type PickedDay = string & { readonly [checkedPick]: true };
+
+function isPickedDay(value: string): value is PickedDay {
+  return isDay(value);
+}
+
+/**
+ * The day Raycast's date picker gave back, or `undefined` when it gave none. The picker returns midnight on this Mac,
+ * and in Berlin that moment still belongs to the day before in UTC, so the parts are read in local time (E16.4).
+ */
+export function dayPicked(date: Date | null): PickedDay | undefined {
+  if (date === null) return undefined;
+  const day = [
+    String(date.getFullYear()).padStart(4, "0"),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+  return isPickedDay(day) ? day : undefined;
 }
 
 /** For a position or a date: the last one of the month. */

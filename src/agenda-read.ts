@@ -277,6 +277,21 @@ function askerFor(run: AgendaRun, signal?: AbortSignal): Ask {
 }
 
 /**
+ * One change of one task, in turn with all other calls (E2.8), and never tried a second time. An aborted `signal` keeps
+ * a change that is still waiting from starting; one that has started runs to its end.
+ */
+export function changeTask(
+  run: AgendaRun,
+  call: Omit<IvyCall, "class">,
+  signal: AbortSignal,
+): Promise<IvyResult<unknown>> {
+  return queue.inTurn(async () => {
+    signal.throwIfAborted();
+    return run({ ...call, class: "write" });
+  });
+}
+
+/**
  * All of Ivy's planned tasks in one list, or the first failure and no list (R5). Every call of this reads anew, so the
  * answer is never older than the question (E11.5).
  *

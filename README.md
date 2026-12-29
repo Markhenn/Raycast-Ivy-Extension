@@ -14,8 +14,23 @@ An optional second field takes notes.
 
 **Agenda.** Everything you have planned in Ivy in one list, in date order, however far away: one
 section per day, with the repeat rule in words, the time, the interest and a mark for notes. Type to
-filter by title or interest. While it is open it follows changes in Ivy by itself. You cannot change
-anything from it yet.
+filter by title or interest. While it is open it follows changes in Ivy by itself.
+
+Six actions work on the selected task:
+
+| Action | Key | What it does |
+|---|---|---|
+| Open in Ivy | Return | Opens the task in Ivy, ready to edit, and closes Raycast |
+| Complete | Command+Return | Completes it now, without asking |
+| Complete on… | Command+Shift+Return | Asks for the day you did it, today at the latest, and completes it for that day |
+| Move to a Day | Command+S | Asks for a day, today at the earliest, and plans the task for it |
+| Move to Tomorrow | Command+T | Plans it for tomorrow |
+| Move to Ideas | Command+I | Takes its day away. It loses its time too |
+
+Afterwards a one-line message says what happened, and the list is read again. There is no undo. Some rows
+have fewer actions: a repeating task's later date that Ivy has only calculated so far can just be opened,
+and once you have begun your day in Ivy, its tasks have no Complete on… any more, because Ivy refuses it. On a
+repeating task an action changes the one date you picked and no other.
 
 Ivy has no command that lists everything, so the Agenda puts its list together from many small
 questions, and two kinds of task can be missing or out of place. In both cases Ivy itself has them
@@ -25,6 +40,14 @@ right:
   one.** They are right at the latest when their next date is two months away.
 - **A task with no interest, more than two months away, can be missing when no word in its title
   starts with a Latin letter or a digit**, for example a title that is only an emoji.
+
+A repeating task has one row, at its next date. If you move one of its dates to another day, that date gets
+a row of its own, but it can stay hidden behind the next date when nothing shows that it was moved:
+
+- **Its new day fits the repeat rule and has no other date of the task**, for example a task every 2 weeks on
+  Monday, moved by one week to another Monday, or a task that just repeats every week, moved to any free day.
+- **It was moved to a day more than two months away that fits the rule.** The Agenda does not see the task's
+  own date on that day.
 
 While Ivy isn't running, a row at the top says so, because changes from your other devices can be
 missing until you open Ivy.
@@ -71,9 +94,8 @@ deliberately not built yet in [`TODOS.md`](TODOS.md).
 
 ## Planned, not built
 
-Next are the Agenda's actions: opening a task in Ivy, completing it and moving it. The design also
-covers search, today's plan, interests, start and end of day, and a Raycast AI tools layer. None of
-that exists yet.
+The design also covers search, today's plan, interests, start and end of day, and a Raycast AI tools
+layer. None of that exists yet.
 
 ## Licence
 
