@@ -298,9 +298,11 @@ describe("R22: the live write test keeps to its own tasks", () => {
 
     await expect(live.moveDate()).rejects.toThrow("is unknown");
     const before = changes().length;
-    await expect(live.lookAtMovedDate()).rejects.toThrow("no date was moved");
+    await expect(live.lookAtMovedDate()).rejects.toThrow(
+      /^not tried: .* is unknown/,
+    );
     await expect(live.sendDateToIdeas()).rejects.toThrow("any more");
-    await expect(live.planDateAgain()).rejects.toThrow("no date was sent");
+    await expect(live.planDateAgain()).rejects.toThrow("not tried");
     expect(changes()).toHaveLength(before);
   });
 
@@ -687,7 +689,7 @@ describe("R22: something is not as expected", () => {
     await expect(live.planDateAgain()).rejects.toThrow("another id");
 
     expect(changes()).toEqual([ideasOf(id)]);
-    expect(lines.at(-1)).toContain("id a new one");
+    expect(lines.at(-2)).toContain("id a new one");
   });
 
   it("E22.14: the moved date is changed by hand before it is looked at again -> nothing is changed any more", async () => {
@@ -892,6 +894,119 @@ describe("R22: something is not as expected", () => {
 
     await expect(live.moveDate()).rejects.toThrow('refused it with "day-done"');
     expect(lines.at(-1)).toContain("nothing changed");
+    expect(await live.sendDateToIdeas()).toMatchObject({ changedDays: [] });
+  });
+
+  /** The steps of the live file that take one of Mark's four, in its order. A failed one does not keep the next from running. */
+  const IN_ORDER = [
+    "completeToday",
+    "moveDate",
+    "lookAtMovedDate",
+    "sendDateToIdeas",
+    "planDateAgain",
+    "completeLaterDate",
+  ] as const;
+
+  async function runInOrder({ live }: ReturnType<typeof begin>) {
+    const file = await readFile("src/agenda.live.test.ts", "utf8");
+    const called = [...file.matchAll(/await live\.(\w+)\(/g)].map((m) => m[1]);
+    expect(called.slice(-IN_ORDER.length)).toEqual(IN_ORDER);
+
+    const failures: Record<string, string> = {};
+    for (const step of IN_ORDER) failures[step] = await failureOf(live[step]());
+    return failures;
+  }
+
+  it("E22.15: Ivy refuses to move the date of `[TEST] Repeat 2` -> E18.5 says there is nothing to look at and why; all others are tried", async () => {
+    const all = begin();
+    const { ivy, find, changes, lines } = all;
+    const id = [ONE, TWO, THREE, FOUR].map(
+      (title) => find(title, title === ONE ? TODAY : TOMORROW).id,
+    );
+    ivy.on(moveOf(id[1]), { refuse: { code: "day-done", message: PLUMBER } });
+
+    const failures = await runInOrder(all);
+
+    expect(failures.lookAtMovedDate).toMatch(/^not tried: .*"day-done"/);
+    expect(lines.join("\n")).toMatch(/E18\.5: not tried: .*"day-done"/);
+    expect(changes()).toEqual([
+      `task complete ${id[0]}`,
+      moveOf(id[1]),
+      ideasOf(id[2]),
+      moveOf(id[2]),
+      `task complete --on=today ${id[3]}`,
+    ]);
+  });
+
+  it("E22.15: Ivy refuses to send the date of `[TEST] Repeat 3` to Ideas -> E18.6 is not tried and says why; E18.4 is", async () => {
+    const all = begin();
+    const { ivy, find, changes, lines } = all;
+    const { id } = find(THREE, TOMORROW);
+    const last = `task complete --on=today ${find(FOUR, TOMORROW).id}`;
+    ivy.on(ideasOf(id), { refuse: { code: "day-done", message: PLUMBER } });
+
+    const failures = await runInOrder(all);
+
+    expect(failures.planDateAgain).toMatch(/^not tried: .*"day-done"/);
+    expect(lines.join("\n")).toMatch(/E18\.6: not tried: .*"day-done"/);
+    expect(changes().slice(-2)).toEqual([ideasOf(id), last]);
+  });
+
+  it("E22.14: the date in Ideas has another id -> E18.6 leaves it there and says so; E18.4 is tried", async () => {
+    const all = begin();
+    const { ivy, find, spoil, changes, lines } = all;
+    const { id } = find(THREE, TOMORROW);
+    const last = `task complete --on=today ${find(FOUR, TOMORROW).id}`;
+    ivy.on(ideasOf(id), { after: () => spoil(id, { id: otherId(id) }) });
+
+    const failures = await runInOrder(all);
+
+    expect(failures.planDateAgain).toMatch(/^not tried: .*another id/);
+    expect(lines.join("\n")).toMatch(/E18\.6: not tried: .*another id/);
+    expect(changes().slice(-2)).toEqual([ideasOf(id), last]);
+  });
+
+  it.each([
+    ["its planned day", "2027-01-01"],
+    ["today", TODAY],
+  ])(
+    "E22.17: `task complete` without a day leaves the test's own task on %s -> accepted, and written down",
+    async (where, day) => {
+      const { ivy, live, spoil, lines } = begin();
+      const id = "c0000000-0000-4000-8000-000000000254";
+      ivy.on(`task complete ${id}`, { after: () => spoil(id, { day }) });
+
+      expect(await live.replies()).toMatchObject({ completedOn: day });
+      expect(lines.at(-1)).toContain(`completed on ${where}, ${day}`);
+    },
+  );
+
+  it.each([
+    ["another day", { day: TOMORROW }],
+    ["today, but open", { day: TODAY, state: "incomplete" }],
+  ])(
+    "E22.17: `task complete` leaves the test's own task on %s -> nothing is changed any more",
+    async (_, instead) => {
+      const { ivy, live, spoil, expectStopped } = begin();
+      const id = "c0000000-0000-4000-8000-000000000254";
+      ivy.on(`task complete ${id}`, { after: () => spoil(id, instead) });
+
+      await expect(live.replies()).rejects.toThrow("not where");
+      await expectStopped();
+    },
+  );
+
+  it("E22.15: Ivy says no, and the same dates have other ids -> refused, nothing changed, and the new ids are mentioned", async () => {
+    const { ivy, live, find, spoil, lines } = begin();
+    const later = find(TWO, LATER).id;
+    ivy.on(moveOf(find(TWO, TOMORROW).id), {
+      refuse: { code: "day-done", message: PLUMBER },
+      after: () => spoil(later, { id: otherId(later) }),
+    });
+
+    await expect(live.moveDate()).rejects.toThrow('refused it with "day-done"');
+    expect(lines.at(-1)).toContain("nothing changed");
+    expect(lines.at(-1)).toContain("another id");
     expect(await live.sendDateToIdeas()).toMatchObject({ changedDays: [] });
   });
 

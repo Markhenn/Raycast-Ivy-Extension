@@ -11,7 +11,8 @@ import type { IvyCall } from "../src/lib/ivy";
  * - `change` takes one item as it was read, reads it again, and refuses unless it is still the same, on the same day, and
  *   its title starts with `[TEST]`.
  * - One rule for everything else: when anything is not as expected, nothing is changed any more, except to clean up. `step`
- *   sees to that. The one exception is `IvySaidNo`: Ivy refused, and reading again showed that nothing has changed.
+ *   sees to that. The two exceptions are `IvySaidNo`, Ivy refused and
+ *   nothing has changed, and `NotTried`, a step had nothing to work with.
  *
  * Nothing here prints or throws a title that does not start with `[TEST]`, nor anything Ivy wrote: its messages can
  * quote titles. Codes, field names, days, repeat rules and times of `[TEST]` tasks only.
@@ -76,9 +77,9 @@ interface Series {
   dates: Item[];
 }
 
-/** Where a change has to leave an item. Without a day it is in Ideas. */
+/** Where a change has to leave an item: on one of these days, or, when there are none, in Ideas. */
 interface Goal {
-  day?: string;
+  days: string[];
   state: "incomplete" | "completed";
 }
 
@@ -108,7 +109,7 @@ interface ChangedDate {
   now: Item;
 }
 
-/** Ivy refused a change, and everything is as it was before. The one failure after which the other steps go on. */
+/** Ivy refused a change, and everything is as it was before. The other steps go on. */
 class IvySaidNo extends Error {
   constructor(
     what: string,
@@ -117,6 +118,9 @@ class IvySaidNo extends Error {
     super(`${what}: Ivy refused it with "${code}", and nothing changed`);
   }
 }
+
+/** The step needs what an earlier one did not deliver. It has changed nothing, and the other steps go on. */
+class NotTried extends Error {}
 
 type RecordLike = Record<string, unknown>;
 
@@ -278,6 +282,8 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
   let stopped: string | undefined;
   let running: Promise<unknown> | undefined;
   const changedDates = new Map<RepeatNumber, ChangedDate>();
+  /** What Ivy said when it refused to change a date. */
+  const refusals = new Map<RepeatNumber, string>();
 
   // ---- calling Ivy ----
 
@@ -507,7 +513,8 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
     goal: Goal,
   ): Promise<Item> {
     const isThere = (item?: Item) =>
-      item?.day === goal.day && item?.state === goal.state;
+      item?.state === goal.state &&
+      (item.day ? goal.days.includes(item.day) : goal.days.length === 0);
     const known = new Set(entriesOf(before).map((item) => item.id));
     const there = entriesOf(after).filter(isThere);
     const fresh = there.filter((item) => !known.has(item.id));
@@ -517,7 +524,7 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
     const now = await show(found?.id ?? original.id);
     if (!found || !now || !isThere(now)) {
       throw new Error(
-        `it is not where it should be, ${goal.state} ${goal.day ? `on ${goal.day}` : "in Ideas"}: ${inWords(now)}`,
+        `it is not where it should be, ${goal.state} ${goal.days.length > 0 ? `on ${goal.days.join(" or ")}` : "in Ideas"}: ${inWords(now)}`,
       );
     }
     return now;
@@ -545,10 +552,12 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
     const after = await look(title, today);
     if (!answer.accepted) {
       const { changedDays, newIds } = compare(before, after);
-      if (changedDays.length > 0 || newIds) {
+      if (changedDays.length > 0) {
         throw new Error(`${what}: "${answer.code}", yet something has changed`);
       }
-      say(`${what}: REFUSED with "${answer.code}", nothing changed.`);
+      say(
+        `${what}: REFUSED with "${answer.code}", nothing changed${newIds ? ", but some dates have another id now" : ""}.`,
+      );
       throw new IvySaidNo(what, answer.code);
     }
     const now = await landed(before, after, original, goal).catch((failure) => {
@@ -598,8 +607,8 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
   // ---- the steps ----
 
   /**
-   * The one rule: whatever goes wrong in a step, nothing is changed any more, unless Ivy just said no. And one step at a
-   * time: one that ran into its time limit may still be running.
+   * The one rule: whatever goes wrong in a step, nothing is changed any more, unless Ivy just said no or there was
+   * nothing to work with. And one step at a time: one that ran into its time limit may still be running.
    */
   function step<Given extends unknown[], Result>(
     work: (...given: Given) => Promise<Result>,
@@ -611,7 +620,7 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
         running = mine.finally(() => (running = undefined));
         return (await running) as Result;
       } catch (failure) {
-        if (!(failure instanceof IvySaidNo)) {
+        if (!(failure instanceof IvySaidNo || failure instanceof NotTried)) {
           stopped ??= (failure as Error).message;
         }
         throw failure;
@@ -635,7 +644,7 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
           { title: task.title, today, before },
           task,
           { kind: "complete", on },
-          { day: asked, state: "completed" },
+          { days: [asked], state: "completed" },
         );
         return { answer: "recorded" as const, dayState, day: now.day };
       } catch (failure) {
@@ -656,16 +665,25 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
       { title, today, before: await look(title, today) },
       task,
       { kind: "move", to: day },
-      { day, state: "incomplete" },
+      { days: [day], state: "incomplete" },
     );
     const complete = await carryOut(
       'R17: "task complete"',
       { title, today, before: move.after },
       move.now,
       { kind: "complete" },
-      { day, state: "completed" },
+      // "It stays where it is", says Ivy's help. Not measured, so today is accepted too.
+      { days: [day, today], state: "completed" },
     );
-    return { moveFields: move.fields, completeFields: complete.fields };
+    const completedOn = complete.now.day;
+    say(
+      `R17: "task complete" without a day, for a task on a later day: completed on ${completedOn === day ? "its planned day" : "today"}, ${completedOn}.`,
+    );
+    return {
+      moveFields: move.fields,
+      completeFields: complete.fields,
+      completedOn,
+    };
   });
 
   /** Whether all four are there as they have to be. Changes nothing. */
@@ -697,44 +715,55 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
         how(series.today),
         goal(series.today),
         (now) => changedDates.set(number, { series, original, now }),
-      );
+      ).catch((failure) => {
+        if (failure instanceof IvySaidNo) refusals.set(number, failure.message);
+        throw failure;
+      });
     });
+  function notTried(example: string, why: string): never {
+    say(`${example}: not tried: ${why}.`);
+    throw new NotTried(`not tried: ${why}`);
+  }
+  /** The date an earlier step has changed, for a step that goes on with it. */
+  const dateFrom = (number: RepeatNumber, example: string): ChangedDate =>
+    changedDates.get(number) ??
+    notTried(
+      example,
+      `there is no changed date of "${repeatTitle(number)}" to look at. ${refusals.get(number) ?? stopped ?? "The step that changes it did not run"}`,
+    );
   const targetDay = (today: string) => addDays(today, DAYS_TO_MOVE);
   const completeToday = changeDate(
     1,
     "today's",
     "completed",
     () => ({ kind: "complete" }),
-    (today) => ({ day: today, state: "completed" }),
+    (today) => ({ days: [today], state: "completed" }),
   );
   const moveDate = changeDate(
     2,
     "tomorrow's",
     `moved ${DAYS_TO_MOVE} days from today`,
     (today) => ({ kind: "move", to: targetDay(today) }),
-    (today) => ({ day: targetDay(today), state: "incomplete" }),
+    (today) => ({ days: [targetDay(today)], state: "incomplete" }),
   );
   const sendDateToIdeas = changeDate(
     3,
     "tomorrow's",
     "moved to Ideas",
     () => ({ kind: "move", to: "ideas" }),
-    () => ({ state: "incomplete" }),
+    () => ({ days: [], state: "incomplete" }),
   );
   const completeLaterDate = changeDate(
     4,
     "tomorrow's",
     "completed as today",
     () => ({ kind: "complete", on: "today" }),
-    (today) => ({ day: today, state: "completed" }),
+    (today) => ({ days: [today], state: "completed" }),
   );
 
   /** R3: how Ivy and the Agenda show the date `moveDate` has moved. Changes nothing. */
   const lookAtMovedDate = step(async () => {
-    const moved = changedDates.get(2);
-    if (!moved) {
-      throw new Error("no date was moved in this run, so there is none to see");
-    }
+    const moved = dateFrom(2, "E18.5");
     const { title, today } = moved.series;
     const shown = await lookAt(moved, await look(title, today));
     say(
@@ -745,8 +774,7 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
 
   /** R3: the same for the date `sendDateToIdeas` has sent away, there and after it is planned again. */
   const planDateAgain = step(async () => {
-    const inIdeas = changedDates.get(3);
-    if (!inIdeas) throw new Error("no date was sent to Ideas in this run");
+    const inIdeas = dateFrom(3, "E18.6");
     const { series, original, now } = inIdeas;
     const { title, today } = series;
     const before = await look(title, today);
@@ -755,7 +783,7 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
       `R3: the date of "${title}" in Ideas (before: ${inWords(original)}): ${wordsFor(asIdea)}.`,
     );
     if (!asIdea.sameId) {
-      throw new Error("the date in Ideas has another id, so it is left there");
+      notTried("E18.6", "the date in Ideas has another id, so it stays there");
     }
     const day = targetDay(today);
     // `change` refuses unless this very item is still open and without a day, as `landed` has found it.
@@ -764,7 +792,7 @@ export function agendaLiveSteps({ ivy, say, runName }: LiveOptions) {
       { title, today, before },
       now,
       { kind: "move", to: day },
-      { day, state: "incomplete" },
+      { days: [day], state: "incomplete" },
     );
     const again = await lookAt({ ...inIdeas, now: planned.now }, planned.after);
     say(`R3: the date of "${title}" planned again: ${wordsFor(again)}.`);
