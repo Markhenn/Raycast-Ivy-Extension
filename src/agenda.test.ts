@@ -18,7 +18,7 @@ import {
   readAgenda,
 } from "./agenda-read";
 import { type AgendaRow, type AgendaScreen, screenOf } from "./agenda-view";
-import { run } from "./lib/ivy";
+import { IVY_APP, run } from "./lib/ivy";
 
 // Spec: docs/specs/agenda.examples.md. Every test name starts with its example ID and copies its expected values from
 // there. The tests of R1 to R5 go through `readAgenda`, the others through `agendaControl` and look at what
@@ -138,6 +138,16 @@ function holdQToX(ivy: FakeIvy, q: FakeBehaviour = {}) {
     releaseQ: heldQ.release,
     releaseOthers: others.release,
   };
+}
+
+/** The clock moves only when a test says so. */
+const holdClock = () =>
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+/** The clock moves on, then everything that caused comes to an end. */
+async function pass(ms: number) {
+  await vi.advanceTimersByTimeAsync(ms);
+  await settle();
 }
 
 /** Opens the Agenda on a dataset and waits for what it shows after the first reading. */
@@ -922,6 +932,8 @@ describe("R5: all or nothing", () => {
   const cases: [string, string, FakeBehaviour["edit"]][] = [
     ["status, no today", "status", (d) => delete d.today],
     ["status, no such day", "status", (d) => (d.today = "2026-02-30")],
+    ["status, no appRunning", "status", (d) => delete d.appRunning],
+    ["status, appRunning is text", "status", (d) => (d.appRunning = "false")],
     ["changes, no token", "changes", (d) => delete d.token],
     ["changes, empty token", "changes", (d) => (d.token = "")],
     ["changes, token is a number", "changes", (d) => (d.token = 7)],
@@ -1723,10 +1735,6 @@ describe("R20: an open list keeps up with Ivy", () => {
   const checksIn = (ivy: FakeIvy) =>
     ivy.calls.filter((call) => call.startsWith("changes --since"));
 
-  /** The clock moves only when a test says so. */
-  const holdClock = () =>
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-
   /** An open list with the clock in our hands. */
   async function openList(behaviours: Record<string, FakeBehaviour> = {}) {
     holdClock();
@@ -1740,12 +1748,6 @@ describe("R20: an open list keeps up with Ivy", () => {
     const agenda = await firstScreen(dataset, behaviours);
     await settle();
     return { ...agenda, dataset, plumber };
-  }
-
-  /** The clock moves on, then everything that caused comes to an end. */
-  async function pass(ms: number) {
-    await vi.advanceTimersByTimeAsync(ms);
-    await settle();
   }
 
   it("E20.1: Call the plumber is moved to Ideas in Ivy -> its row is gone at most 5 seconds later; the old rows stay until then", async () => {
@@ -2256,5 +2258,122 @@ describe("R20: an open list keeps up with Ivy", () => {
       await pass(1);
       expect(ivy.calls.length - tries, `after ${seconds} s`).toBe(1);
     }
+  });
+});
+
+describe("R21: Ivy isn't running", () => {
+  const plumber = { title: "Call the plumber", day: "2026-12-29" };
+  const ROW = {
+    title: "Ivy isn't running",
+    subtitle: "Tasks from other devices may be missing",
+  };
+  const noticeIn = (screen: AgendaScreen) =>
+    "notice" in screen ? screen.notice : undefined;
+
+  it("E21.1: Ivy isn't running, Call the plumber on today -> the row says so, above the sections, and the list is as ever", async () => {
+    const { screen } = await firstScreen({
+      appRunning: false,
+      tasks: [plumber],
+    });
+
+    expect(noticeIn(screen())).toEqual(ROW);
+    expect(titlesIn(screen())).toEqual(["Call the plumber"]);
+    // Drawn before the sections.
+    expect(await projectFile("src/agenda.tsx")).toMatch(
+      /case "list":\s+return \(\s+<>\s+\{noticeRow\(screen\.notice\)\}\s+\{screen\.sections/,
+    );
+  });
+
+  it("E21.2: Ivy is running -> no such row, with planned tasks or without", async () => {
+    for (const tasks of [[plumber], []]) {
+      const { screen } = await firstScreen({ appRunning: true, tasks });
+
+      expect(noticeIn(screen())).toBeUndefined();
+    }
+  });
+
+  it("E21.3: Ivy is quit while the list is open -> the row appears at most 5 seconds later", async () => {
+    holdClock();
+    const dataset: FakeDataset = { tasks: [plumber] };
+    const { screen } = await firstScreen(dataset);
+    expect(noticeIn(screen())).toBeUndefined();
+
+    dataset.appRunning = false;
+    await pass(5000);
+
+    expect(noticeIn(screen())).toEqual(ROW);
+    expect(titlesIn(screen())).toEqual(["Call the plumber"]);
+  });
+
+  it("E21.4: Ivy is started while the list is open -> the row is gone at most 5 seconds later, and what iCloud brings after that is found by the usual checks", async () => {
+    holdClock();
+    const tasks: FakeTask[] = [plumber, { title: "Buy stamps" }];
+    const dataset: FakeDataset = { appRunning: false, tasks };
+    const { screen } = await firstScreen(dataset);
+    expect(noticeIn(screen())).toEqual(ROW);
+
+    dataset.appRunning = true;
+    await pass(5000);
+    expect(noticeIn(screen())).toBeUndefined();
+    expect(titlesIn(screen())).toEqual(["Call the plumber"]);
+
+    tasks[1].day = "2026-12-30";
+    await pass(5000);
+    expect(titlesIn(screen())).toEqual(["Call the plumber", "Buy stamps"]);
+  });
+
+  it("E21.5: Ivy isn't running and nothing is planned -> the heading Nothing planned with the row below it", async () => {
+    const { screen } = await firstScreen({ appRunning: false });
+
+    expect(screen()).toEqual({
+      kind: "empty",
+      loading: false,
+      title: "Nothing planned",
+      notice: { heading: "Nothing planned", ...ROW },
+    });
+    expect(await projectFile("src/agenda.tsx")).toMatch(
+      /case "empty":\s+return \(\s+<>\s+\{noticeRow\(screen\.notice\)\}/,
+    );
+  });
+
+  it("E21.6: Ivy isn't running, and the first reading still runs or has failed -> the loading and the failure screen without the row", async () => {
+    const { screen, screens } = await firstScreen(
+      { appRunning: false, tasks: [plumber] },
+      { "task search q": { timeOut: true } },
+    );
+
+    expect(screens[0].kind).toBe("reading");
+    expect(screen().kind).toBe("failed");
+    expect(JSON.stringify(screens)).not.toContain(ROW.title);
+  });
+
+  it("E21.7: Return on the row -> agenda.tsx opens Ivy itself with Raycast's own action, which closes the window; the app is the one all calls go to", async () => {
+    const command = await projectFile("src/agenda.tsx");
+
+    // The only action of the row, so Return runs it.
+    expect(command).toMatch(
+      /<ActionPanel>\s+<Action\.Open\s+title="Open Ivy"\s+icon=\{Icon\.\w+\}\s+target=\{IVY_APP\}\s+\/>\s+<\/ActionPanel>/,
+    );
+    expect(command).toMatch(/title=\{notice\.title\}/);
+    expect(command).toMatch(/subtitle=\{notice\.subtitle\}/);
+    expect(IVY_APP).toBe("/Applications/Ivy.app");
+  });
+
+  it("E21.8: whether Ivy runs or not -> the same calls in a reading and in a check, and none of them syncs", async () => {
+    holdClock();
+    const calls: string[][] = [];
+    for (const appRunning of [true, false]) {
+      const { control, ivy } = await firstScreen({
+        appRunning,
+        tasks: [plumber],
+      });
+      await pass(3000);
+      control.stop();
+      calls.push(ivy.calls);
+    }
+
+    expect(calls[0]).toHaveLength(READING + 2);
+    expect(calls[1]).toEqual(calls[0]);
+    expect(calls.flat().filter((call) => /sync/.test(call))).toEqual([]);
   });
 });

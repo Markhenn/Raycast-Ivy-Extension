@@ -26,6 +26,9 @@ right:
 - **A task with no interest, more than two months away, can be missing when no word in its title
   starts with a Latin letter or a digit**, for example a title that is only an emoji.
 
+While Ivy isn't running, a row at the top says so, because tasks from your other devices can be
+missing until you open Ivy.
+
 What Quick Add already gets right, because each one cost a bug to learn:
 
 - A note that starts with a dash, or carries its own indentation, arrives intact.

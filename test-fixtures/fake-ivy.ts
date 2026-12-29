@@ -35,6 +35,8 @@ export interface FakeDataset {
   /** "planning" when left out. Read afresh for every call, so a test can end today during a reading. */
   dayState?: string;
   access?: "on" | "off";
+  /** Whether Ivy itself runs, beside its command line. It does when left out. Read afresh for every call. */
+  appRunning?: boolean;
   interests?: string[];
   tasks?: FakeTask[];
   /** Ivy's remarks, carried by every reply. */
@@ -167,7 +169,11 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
     status: {
       flags: [],
       answer: () => {
-        const always = { appRunning: false, schema: 1, version: "Ivy 2.1.1" };
+        const always = {
+          appRunning: dataset.appRunning ?? true,
+          schema: 1,
+          version: "Ivy 2.1.1",
+        };
         if (dataset.access === "off") return { access: "off", ...always };
         return {
           access: "on",

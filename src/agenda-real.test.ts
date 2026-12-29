@@ -131,7 +131,7 @@ async function expectOtherReplies(ivy: AgendaRun) {
   if (day["items[]"]) expectItems(day, "items[]");
 
   const status = await shapeFrom(ivy, { sub: ["status"] });
-  expect(status).toMatchObject({ today: "day" });
+  expect(status).toMatchObject({ today: "day", appRunning: "boolean" });
 
   const changes = await shapeFrom(ivy, { sub: ["changes"] });
   expect(changes).toMatchObject({ token: "string" });
@@ -186,7 +186,7 @@ describe("R6: the real replies", () => {
     await expectIndex(inventedRun);
   });
 
-  it("E6.2: day show today -> day, state, items[]; status -> today; task search e -> results[]", async () => {
+  it("E6.2: day show today -> day, state, items[]; status -> today, appRunning; task search e -> results[]", async () => {
     await expectOtherReplies(run);
   });
 

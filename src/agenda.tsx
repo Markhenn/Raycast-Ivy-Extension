@@ -2,8 +2,13 @@ import { Action, ActionPanel, Color, Icon, List } from "@raycast/api";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { agendaControl } from "./agenda-control";
-import { type AgendaScreen, type Mark, screenOf } from "./agenda-view";
-import { run } from "./lib/ivy";
+import {
+  type AgendaScreen,
+  type Mark,
+  type Notice,
+  screenOf,
+} from "./agenda-view";
+import { IVY_APP, run } from "./lib/ivy";
 
 /**
  * Raycast and React only. What is shown comes from `agenda-view.ts`, when it changes from `agenda-control.ts`; both are
@@ -56,22 +61,56 @@ function contentOf(screen: AgendaScreen, tryAgain: () => void) {
         />
       );
     case "empty":
-      return <List.EmptyView icon={Icon.Calendar} title={screen.title} />;
+      return (
+        <>
+          {noticeRow(screen.notice)}
+          <List.EmptyView icon={Icon.Calendar} title={screen.title} />
+        </>
+      );
     case "list":
-      return screen.sections.map((section) => (
-        <List.Section key={section.day} title={section.heading}>
-          {section.rows.map((row) => (
-            <List.Item
-              key={row.id}
-              id={row.id}
-              title={row.title}
-              keywords={row.keywords}
-              accessories={row.marks.map(accessoryOf)}
-            />
+      return (
+        <>
+          {noticeRow(screen.notice)}
+          {screen.sections.map((section) => (
+            <List.Section key={section.day} title={section.heading}>
+              {section.rows.map((row) => (
+                <List.Item
+                  key={row.id}
+                  id={row.id}
+                  title={row.title}
+                  keywords={row.keywords}
+                  accessories={row.marks.map(accessoryOf)}
+                />
+              ))}
+            </List.Section>
           ))}
-        </List.Section>
-      ));
+        </>
+      );
   }
+}
+
+/** Raycast closes its window once `Action.Open` has opened Ivy. The checks go on and take the row away (E21.4). */
+function noticeRow(notice: Notice | undefined) {
+  if (!notice) return null;
+  return (
+    <List.Section title={notice.heading}>
+      <List.Item
+        id="ivy-not-running"
+        icon={Icon.Warning}
+        title={notice.title}
+        subtitle={notice.subtitle}
+        actions={
+          <ActionPanel>
+            <Action.Open
+              title="Open Ivy"
+              icon={Icon.AppWindow}
+              target={IVY_APP}
+            />
+          </ActionPanel>
+        }
+      />
+    </List.Section>
+  );
 }
 
 function accessoryOf(mark: Mark): List.Item.Accessory {

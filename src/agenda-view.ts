@@ -22,9 +22,22 @@ export type AgendaScreen = {
     }
   /** Instead of the list: why there is none. */
   | { kind: "failed"; title: string; description: string }
-  | { kind: "empty"; title: string }
-  | { kind: "list"; sections: AgendaSection[] }
+  | { kind: "empty"; title: string; notice?: Notice }
+  | { kind: "list"; sections: AgendaSection[]; notice?: Notice }
 );
+
+/** A row above everything else that is no task. Return on it opens Ivy (R21). */
+export interface Notice {
+  /** Says what the row alone would hide: with a row there, Raycast does not draw its empty screen (E21.5). */
+  heading?: string;
+  title: string;
+  subtitle: string;
+}
+
+const IVY_NOT_RUNNING: Notice = {
+  title: "Ivy isn't running",
+  subtitle: "Tasks from other devices may be missing",
+};
 
 /** One day that has rows (R7). */
 export interface AgendaSection {
@@ -55,11 +68,18 @@ export function screenOf(state: AgendaState): AgendaScreen {
   }
   if (state.kind === "failed") return failureScreen(state.failure);
   const { reading, readingAgain: loading } = state;
+  const notice = reading.ivyRunning ? undefined : IVY_NOT_RUNNING;
   // Only for a reading without tasks: a search that matches nothing is Raycast's "No Results" (E10.4).
   if (reading.tasks.length === 0) {
-    return { kind: "empty", title: "Nothing planned", loading };
+    const title = "Nothing planned";
+    return {
+      kind: "empty",
+      title,
+      notice: notice && { heading: title, ...notice },
+      loading,
+    };
   }
-  return { kind: "list", sections: sectionsOf(reading), loading };
+  return { kind: "list", sections: sectionsOf(reading), notice, loading };
 }
 
 /** Ivy's own message, and below it whatever else Ivy or the adapter has to say. */

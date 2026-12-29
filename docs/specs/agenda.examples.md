@@ -9,7 +9,7 @@ Scope: reading Ivy's planned tasks, the `agenda` command (`mode: view`), and its
 step 4 of the design. Three pieces, built one after another, each checked by itself:
 
 - **Piece 1, reading:** R1 to R6. No Raycast import.
-- **Piece 2, the list:** R7 to R11, R19 and R20.
+- **Piece 2, the list:** R7 to R11 and R19 to R21.
 - **Piece 3, the actions:** R12 to R18.
 
 Where this map and `docs/designs/raycast-ivy-extension.md` disagree, this map wins: the design was
@@ -46,8 +46,9 @@ Three words the rules share:
 - R16 [test]: Move to a Day opens Raycast's date picker, date only, today at the earliest. Move to Tomorrow and Move to Ideas ask nothing (D45 A).
 - R17 [test]: After an action a one-line message says what happened, the list stays open and is read again, by a reading that starts after the action (D49 A).
 - R18 [live]: An action on one date of a repeating task leaves its other dates unchanged. Each kind of change is judged by its own live test: one that changes other dates is left off the rows where it would do that, and the others stay (D47 A, D57 A).
-- R19 [test]: The README and the command's description in `package.json` say what the Agenda can miss; the list itself does not (D53 A).
+- R19 [test]: The README and the command's description in `package.json` say which kinds of task the Agenda can miss; the list itself does not (D53 A). It says one thing only: that Ivy isn't running (R21).
 - R20 [test]: While the list is open, it asks Ivy every 3 seconds which day it is (`status`) and whether anything changed (`changes --since`), and reads everything again when the day or anything else did. The day has to be asked for: the token can stay the same when only the day turns. So the list is never more than a few seconds behind Ivy (D58 A). After a failure it goes on by itself, waiting longer from try to try: 3, 6, 12, 24 and 48 seconds, then a minute each time.
+- R21 [test]: While Ivy isn't running, a row at the top of the list says so, and that tasks from other devices may be missing (D39 A). Reads never reach iCloud (`ivy help sync`), so only a running Ivy brings in what was added elsewhere. Return on the row opens Ivy; the Agenda never syncs by itself. `status` says whether Ivy runs (`appRunning`), in every reading and every check, and a change of it counts like a change of the day (R20). The row shows without planned tasks too, but not while loading or on a failure. Typing filters it like any other row.
 
 ## Examples
 
@@ -107,7 +108,7 @@ Three words the rules share:
 ### R6: the real replies
 
 - E6.1: `interest list --with-tasks` on the real Ivy -> `interests[]`, each with `tasks[]` and `ideas[]`; every task has `id`, `title`, `state`, `supertask`, `day`.
-- E6.2: `day show today` -> `day`, `state`, `items[]`; `status` -> `today`; `task search e` -> `results[]`.
+- E6.2: `day show today` -> `day`, `state`, `items[]`; `status` -> `today`, and `appRunning` as true or false; `task search e` -> `results[]`.
 - E6.3: `changes --since=<token>` on the real Ivy with the token it has just given -> `token`, and the same one while nothing changes. A token Ivy never gave out is refused with `invalid-token`.
 
 ### R7: sections
@@ -231,6 +232,17 @@ Three words the rules share:
 - E20.13: only the check keeps failing, while the readings after it work -> the list stays, and the waits grow as in E20.11. A check that is answered brings the 3 seconds back.
 - E20.14: the check has kept failing for two minutes while the readings after it worked (E20.13); then one automatic reading fails -> the next try comes 3 seconds later, as in E20.10, because failed checks and failed readings are counted apart.
 
+### R21: Ivy isn't running
+
+- E21.1: Ivy isn't running, `Call the plumber` on today -> the first row, above `Today · Tue 29 Dec`, is `Ivy isn't running` with `Tasks from other devices may be missing` beside it.
+- E21.2: Ivy is running -> no such row.
+- E21.3: Ivy is quit while the list is open -> the row appears at most 5 seconds later, without a key press.
+- E21.4: Ivy is started while the list is open -> the row is gone at most 5 seconds later. The tasks iCloud brings come a little after that, and the usual checks find them (E20.1).
+- E21.5: Ivy isn't running and nothing is planned -> the heading `Nothing planned` with the row below it.
+- E21.6: Ivy isn't running, and the first reading still runs or has failed -> the loading or the failure screen as ever, without the row.
+- E21.7: Return on the row -> Ivy opens and Raycast's window closes. Opened again soon, Raycast may still show the Agenda, without the row; that depends on its own "Pop to Root Search" setting.
+- E21.8: whether Ivy runs or not -> the same 102 calls and the same checks; none of them syncs.
+
 ## Not End to End
 
 - E5.6: piece 3, not built yet
@@ -277,6 +289,7 @@ Three words the rules share:
 - E18.4: only the live write test can show what Ivy does to the other dates
 - E20.3: only Raycast can show what happens to a closed window; checked by hand
 - E20.6: piece 3, not built yet
+- E21.7: only Raycast can show that Ivy opens and the window closes; checked by hand
 
 ## Questions
 

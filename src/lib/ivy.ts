@@ -3,8 +3,10 @@ import { promisify } from "node:util";
 
 import type { IvyNote, IvyResult, SyncState } from "./types";
 
+/** Ivy itself, for opening it. The one place that says where it is. */
+export const IVY_APP = "/Applications/Ivy.app";
 /** The real binary, never a symlink: the hardened runtime kills a symlinked Ivy with SIGTRAP. */
-const IVY_BINARY = "/Applications/Ivy.app/Contents/MacOS/Ivy";
+const IVY_BINARY = `${IVY_APP}/Contents/MacOS/Ivy`;
 
 /**
  * How long a call may take. Each class states its own timeout; none inherits one from somewhere
