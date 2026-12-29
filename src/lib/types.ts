@@ -32,6 +32,12 @@ export interface Idea {
 /** An idea that has been given a day. */
 export interface Task extends Idea {
   day: string;
+  /** A time of day, e.g. "14:00". */
+  time?: string;
+  /** The rule of a task that repeats on a schedule, e.g. "FREQ=WEEKLY;BYDAY=FR". */
+  repeat?: string;
+  /** How long after its completion a task comes back, e.g. "3w". */
+  repeatAfter?: string;
 }
 
 /** A remark Ivy attaches to a reply. A successful call can be incomplete and says so here (R7). */
