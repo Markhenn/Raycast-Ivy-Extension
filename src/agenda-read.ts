@@ -27,12 +27,16 @@ export type PlannedTask = Task & {
   lookOnly: boolean;
 };
 
+/** Where Ivy's list of changes stood. Only `isToken` makes one: the symbol is not exported and never set. */
+declare const checkedToken: unique symbol;
+export type ChangeToken = string & { readonly [checkedToken]: true };
+
 export interface AgendaReading {
   kind: "ok";
   /** Ivy's today, which is not always this Mac's (E2.4). */
   today: string;
   /** Taken before the tasks were read, so a change made during the reading is found by the next check (R20). */
-  token: string;
+  token: ChangeToken;
   /** In date order; within a day `day show` was asked for, in Ivy's own order. */
   tasks: PlannedTask[];
   /** Ivy's remarks, each once, without the one that is normal (E5.5). */
@@ -139,9 +143,13 @@ function parseStatus(data: unknown): string {
   return today;
 }
 
-function parseToken(data: unknown): string {
+function isToken(value: unknown): value is ChangeToken {
+  return typeof value === "string" && value !== "";
+}
+
+function parseToken(data: unknown): ChangeToken {
   const { token } = recordOf(data, "data");
-  if (typeof token !== "string" || token === "") throw new BadReply("token");
+  if (!isToken(token)) throw new BadReply("token");
   return token;
 }
 
@@ -230,6 +238,26 @@ export function readAgenda(
     currentReading = undefined;
   });
   return currentReading;
+}
+
+/**
+ * Whether anything changed in Ivy since `token` (R20). Only the same token back means no. A failure or a reply without
+ * a token counts as a change: the reading that follows shows what is wrong, if it still is (E20.4).
+ */
+export async function hasChanged(
+  run: AgendaRun,
+  token: ChangeToken,
+): Promise<boolean> {
+  const result = await queue.inTurn(() =>
+    run({ sub: ["changes"], options: { since: token }, class: "read" }),
+  );
+  if (result.kind !== "ok" || !isRecord(result.data)) return true;
+  return result.data.token !== token;
+}
+
+/** The last day `day show` is asked for. Up to here the tasks of a day come in Ivy's own order (E7.3). */
+export function lastDayShown(today: string): string {
+  return addDays(today, DAYS_SHOWN - 1);
 }
 
 async function readEverything(

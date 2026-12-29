@@ -24,3 +24,25 @@ export function addDays(day: string, count: number): string {
   const [year, month, date] = day.split("-").map(Number);
   return utcDay(year, month, date + count);
 }
+
+// Written out rather than taken from `Intl`, whose short names change with its version ("Sep", "Sept").
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = [
+  ...["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+  ...["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+];
+
+/** `Thu 31 Dec`, with the year when it is not today's (E7.2). */
+function dayName(day: string, today: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  const weekday = new Date(Date.UTC(year, month - 1, date)).getUTCDay();
+  const name = `${WEEKDAYS[weekday]} ${date} ${MONTHS[month - 1]}`;
+  return day.slice(0, 4) === today.slice(0, 4) ? name : `${name} ${year}`;
+}
+
+/** What stands above the tasks of a day (E7.2). */
+export function dayHeading(day: string, today: string): string {
+  const name = dayName(day, today);
+  if (day === today) return `Today · ${name}`;
+  return day === addDays(today, 1) ? `Tomorrow · ${name}` : name;
+}

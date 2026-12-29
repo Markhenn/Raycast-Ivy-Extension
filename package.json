@@ -42,6 +42,13 @@
           "placeholder": "Inbox"
         }
       ]
+    },
+    {
+      "name": "agenda",
+      "title": "Agenda",
+      "subtitle": "Ivy",
+      "description": "Everything planned in Ivy in one list, in date order. Repeating tasks more than a week away can be missing.",
+      "mode": "view"
     }
   ],
   "dependencies": {

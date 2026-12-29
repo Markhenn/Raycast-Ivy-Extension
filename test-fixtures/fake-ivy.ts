@@ -16,8 +16,8 @@ export interface FakeTask {
   state?: string;
   /** Left out for an idea. */
   day?: string;
-  /** The title of one of the dataset's interests. */
-  interest?: string;
+  /** The title of one of the dataset's interests, or its position in that list when two share a title. */
+  interest?: string | number;
   supertask?: boolean;
   notes?: string;
   time?: string;
@@ -48,6 +48,10 @@ export interface FakeBehaviour {
   timeOut?: boolean;
   /** Change the reply's `data` before it is sent. */
   edit?: (data: FakeData) => void;
+  /** Ivy says no, in these words. */
+  refuse?: { code: string; message: string; hint?: string };
+  /** Remarks only this reply carries, instead of the dataset's. */
+  notes?: FakeDataset["notes"];
   /** Runs right after the answer was taken from the dataset: a change made in Ivy during the reading. */
   after?: () => void;
 }
@@ -76,6 +80,7 @@ class IvyError extends Error {
     readonly exit: number,
     readonly code: string,
     message: string,
+    readonly hint?: string,
   ) {
     super(message);
   }
@@ -104,13 +109,18 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
     title,
   }));
 
+  const interestOf = ({ interest }: FakeTask) =>
+    typeof interest === "number"
+      ? interests[interest]
+      : interests.find((each) => each.title === interest);
+
   const ids = new Set(interests.map((interest) => interest.id));
   tasks.forEach((task, index) => {
     task.id ??= madeUpId("b", index + 1);
     if (ids.has(task.id))
       throw new Error(`fake Ivy: id used twice: ${task.id}`);
     ids.add(task.id);
-    if (task.interest && !dataset.interests?.includes(task.interest)) {
+    if (task.interest !== undefined && !interestOf(task)) {
       throw new Error(`fake Ivy: no such interest: ${task.interest}`);
     }
   });
@@ -122,7 +132,7 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
     state: task.state ?? "incomplete",
     supertask: task.supertask ?? false,
     day: withDay ? task.day : undefined,
-    interest: interests.find((interest) => interest.title === task.interest),
+    interest: interestOf(task),
     notes: task.notes,
     time: task.time,
     repeat: task.repeat,
@@ -132,9 +142,22 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
   const isOpen = (task: FakeTask) =>
     (task.state ?? "incomplete") === "incomplete";
 
+  /** Another token whenever the dataset is not what it was the last time somebody asked. */
+  const currentToken = () => {
+    const now = JSON.stringify([dataset.dayState, tasks]);
+    if (now !== lastSeen) tokens += 1;
+    lastSeen = now;
+    return `token-${tokens}`;
+  };
+  let lastSeen: string | undefined;
+  let tokens = 0;
+
   const commands: Record<
     string,
-    { flags: string[]; answer: (positional: string[]) => FakeData }
+    {
+      flags: string[];
+      answer: (positional: string[], since?: string) => FakeData;
+    }
   > = {
     status: {
       flags: [],
@@ -151,22 +174,28 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
       },
     },
     changes: {
-      flags: [],
-      answer: () => ({
-        days: [],
-        deleted: [],
-        interests: [],
-        sessions: [],
-        tasks: [],
-        token: "token-1",
-      }),
+      flags: ["--since"],
+      answer: (_, since) => {
+        if (since !== undefined && !/^token-\d+$/.test(since)) {
+          throw new IvyError(2, "invalid-token", "That isn't a token.");
+        }
+        // The lists of what changed stay empty: the Agenda reads the token only.
+        return {
+          days: [],
+          deleted: [],
+          interests: [],
+          sessions: [],
+          tasks: [],
+          token: currentToken(),
+        };
+      },
     },
     "interest list": {
       flags: ["--with-tasks"],
       answer: () => ({
         interests: interests.map((interest) => {
           const open = stored().filter(
-            (task) => task.interest === interest.title && isOpen(task),
+            (task) => interestOf(task) === interest && isOpen(task),
           );
           return {
             ...interest,
@@ -215,7 +244,7 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
     const command = commands[name];
     if (!command) throw new IvyError(2, "unknown-command", "Unknown command.");
     if (!flags.includes("--json")) throw usage("The fake only prints JSON.");
-    for (const flag of flags) {
+    for (const flag of flags.map((each) => each.split("=")[0])) {
       if (flag !== "--json" && !command.flags.includes(flag)) {
         throw usage(`Error: Unknown option '${flag}'`);
       }
@@ -223,7 +252,8 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
     if (dataset.access === "off" && name !== "status") {
       throw new IvyError(3, "access-off", "Command-Line Access is off.");
     }
-    return command.answer(positional);
+    const since = flags.find((flag) => flag.startsWith("--since="));
+    return command.answer(positional, since?.slice("--since=".length));
   }
 
   const calls: string[] = [];
@@ -250,16 +280,20 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
     most = Math.max(most, running);
     try {
       let reply: { stdout: string; exit: number };
-      const notes = dataset.notes ?? [];
+      const notes = behaviour.notes ?? dataset.notes ?? [];
       try {
+        if (behaviour.refuse) {
+          const { code, message, hint } = behaviour.refuse;
+          throw new IvyError(4, code, message, hint);
+        }
         // Through JSON, so what is undefined is left out and nothing is shared with the dataset.
         const data: FakeData = JSON.parse(JSON.stringify(answer(args)));
         behaviour.edit?.(data);
         reply = { stdout: JSON.stringify({ data, notes, ok: true }), exit: 0 };
       } catch (failure) {
         if (!(failure instanceof IvyError)) throw failure;
-        const { code, message, exit } = failure;
-        const error = { code, message };
+        const { code, message, hint, exit } = failure;
+        const error = { code, message, hint };
         reply = { stdout: JSON.stringify({ error, notes, ok: false }), exit };
       }
       behaviour.after?.();

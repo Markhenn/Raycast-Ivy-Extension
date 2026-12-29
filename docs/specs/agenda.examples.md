@@ -79,6 +79,7 @@ Three words the rules share:
 - E3.3: `Pay the rent`, calculated for 2027-01-01 and stored for 2027-02-01 -> one row, on 2027-01-01, the earlier date, even though it is look-only.
 - E3.4: `Call the plumber` twice on 2026-12-30, neither repeating -> two rows; R3 is for repeating tasks only.
 - E3.5: `Descale the kettle`, `repeatAfter` 3w, on 2027-01-08 -> one row on that day.
+- E3.6: `Stretch` every Friday in two interests that are both called Health -> two rows; they are two interests.
 
 ### R4: which rows are look-only
 
@@ -95,11 +96,14 @@ Three words the rules share:
 - E5.4: no interests at all, `interests: []` -> not a failure; an empty index is a valid answer.
 - E5.5: every reply carries the note `overdue-days-pending` -> not a failure and not shown (D51 A). Any other note is shown once, in Ivy's words, with the list.
 - E5.6: a note `calendar-not-authorized` comes with the list -> one message with Ivy's words when the list first appears; completing a task afterwards reads again and does not show it a second time (D55 A).
+- E5.7: only one of the 47 replies carries the note `calendar-not-authorized`, for example the one to `day show 2027-01-02` -> the note comes with the list all the same.
+- E5.8: `day show 2026-12-29` is answered with another day -> the call counts as failed; its tasks are not taken for today's.
 
 ### R6: the real replies
 
 - E6.1: `interest list --with-tasks` on the real Ivy -> `interests[]`, each with `tasks[]` and `ideas[]`; every task has `id`, `title`, `state`, `supertask`, `day`.
 - E6.2: `day show today` -> `day`, `state`, `items[]`; `status` -> `today`; `task search e` -> `results[]`.
+- E6.3: `changes --since=<token>` on the real Ivy with the token it has just given -> `token`, and the same one while nothing changes.
 
 ### R7: sections
 
@@ -138,6 +142,7 @@ Three words the rules share:
 - E11.3: the search for `q` times out -> a screen with `Ivy did not answer in time.` and Try Again; no rows.
 - E11.4: nothing planned -> `Nothing planned`, not an error.
 - E11.5: opening the command a second time -> Ivy is asked again; no list is kept from the first time.
+- E11.6: Ivy refuses a call in its own words, with a hint -> a screen with that message, the hint below it, and Try Again.
 
 ### R12: the actions and their keys
 
@@ -210,33 +215,16 @@ Three words the rules share:
 - E20.5: a reading or an action is running -> no check until it is done.
 - E20.6: the date picker is open for `Call the plumber`, which is moved in Ivy meanwhile; then a day is picked -> nothing is changed, and the message is `Changed in Ivy meanwhile: Call the plumber`.
 - E20.7: Ivy changes while the list is still being read -> the next check finds it, because the token is from before the reading.
+- E20.8: the Agenda is closed, also in the middle of a check or a reading -> no new check and no new reading start.
 
 ## Not End to End
 
 - E5.6: piece 3, not built yet
-- E7.1: piece 2, not built yet
-- E7.2: piece 2, not built yet
-- E7.3: piece 2, not built yet
-- E8.1: piece 2, not built yet
-- E8.2: piece 2, not built yet
-- E8.3: piece 2, not built yet
-- E8.4: piece 2, not built yet
-- E9.1: piece 2, not built yet
-- E9.2: piece 2, not built yet
-- E9.3: piece 2, not built yet
-- E9.4: piece 2, not built yet
-- E9.5: piece 2, not built yet
-- E9.6: piece 2, not built yet
 - E10.1: Raycast does the filtering; checked by hand in Raycast
 - E10.2: Raycast does the filtering; checked by hand in Raycast
 - E10.3: Raycast does the filtering; checked by hand in Raycast
 - E10.4: Raycast does the filtering; checked by hand in Raycast
 - E10.5: Raycast does the filtering; checked by hand in Raycast
-- E11.1: piece 2, not built yet
-- E11.2: piece 2, not built yet
-- E11.3: piece 2, not built yet
-- E11.4: piece 2, not built yet
-- E11.5: piece 2, not built yet
 - E12.1: piece 3, not built yet
 - E12.2: piece 3, not built yet
 - E12.3: piece 3, not built yet
@@ -273,15 +261,8 @@ Three words the rules share:
 - E18.2: only the live write test can show what Ivy does to the other dates
 - E18.3: only the live write test can show what Ivy does to the other dates
 - E18.4: only the live write test can show what Ivy does to the other dates
-- E19.1: piece 2, not built yet
-- E19.2: piece 2, not built yet
-- E20.1: piece 2, not built yet
-- E20.2: piece 2, not built yet
 - E20.3: only Raycast can show what happens to a closed window; checked by hand
-- E20.4: piece 2, not built yet
-- E20.5: piece 2, not built yet
 - E20.6: piece 3, not built yet
-- E20.7: piece 2, not built yet
 
 ## Questions
 

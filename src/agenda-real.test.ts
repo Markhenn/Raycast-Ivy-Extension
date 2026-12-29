@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fakeIvy } from "../test-fixtures/fake-ivy";
-import { type AgendaRun, readAgenda } from "./agenda-read";
+import { type AgendaRun, hasChanged, readAgenda } from "./agenda-read";
 import type { IvyCall } from "./lib/ivy";
 import { run } from "./lib/ivy";
 
@@ -144,6 +144,21 @@ async function expectOtherReplies(ivy: AgendaRun) {
   if (search["results[]"]) expectItems(search, "results[]");
 }
 
+/**
+ * Whether Ivy answers its own token with the same one. Asked up to three times, because Mark or iCloud may change
+ * something between the two calls, and then the answer is rightly another one.
+ */
+async function sameTokenAgain(ivy: AgendaRun): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const reading = await readAgenda(ivy);
+    if (reading.kind !== "ok") {
+      throw new Error(`the reading was ${reading.kind}`);
+    }
+    if (!(await hasChanged(ivy, reading.token))) return true;
+  }
+  return false;
+}
+
 describe("R6: the real replies", () => {
   const invented = fakeIvy({
     interests: ["Money"],
@@ -177,6 +192,14 @@ describe("R6: the real replies", () => {
 
   it("E6.2: the invented Ivy's day show, status and search -> the same fields", async () => {
     await expectOtherReplies(inventedRun);
+  });
+
+  it("E6.3: changes --since=<token> on the real Ivy with the token it has just given -> the same token while nothing changes", async () => {
+    expect(await sameTokenAgain(run)).toBe(true);
+  });
+
+  it("E6.3: the invented Ivy's changes --since -> the same", async () => {
+    expect(await sameTokenAgain(inventedRun)).toBe(true);
   });
 
   it("E6.2: all 47 real replies -> readAgenda accepts them", async () => {
