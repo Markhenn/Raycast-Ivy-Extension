@@ -32,11 +32,22 @@ export interface Notice {
   heading?: string;
   title: string;
   subtitle: string;
+  /**
+   * For Raycast's empty screen when nothing matches what is typed: the row is filtered out then, and what was searched
+   * for may be exactly what is missing (E21.9). Without anything typed the row is there, so that screen is not.
+   */
+  noResults: { title: string; description: string };
 }
 
+const NOT_RUNNING = "Ivy isn't running";
+const MAY_BE_MISSING = "Changes from other devices may be missing";
 const IVY_NOT_RUNNING: Notice = {
-  title: "Ivy isn't running",
-  subtitle: "Tasks from other devices may be missing",
+  title: NOT_RUNNING,
+  subtitle: MAY_BE_MISSING,
+  noResults: {
+    title: "No Results",
+    description: `${NOT_RUNNING}\n${MAY_BE_MISSING}`,
+  },
 };
 
 /** One day that has rows (R7). */

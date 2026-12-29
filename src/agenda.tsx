@@ -61,16 +61,12 @@ function contentOf(screen: AgendaScreen, tryAgain: () => void) {
         />
       );
     case "empty":
-      return (
-        <>
-          {noticeRow(screen.notice)}
-          <List.EmptyView icon={Icon.Calendar} title={screen.title} />
-        </>
-      );
+      if (screen.notice) return drawNotice(screen.notice);
+      return <List.EmptyView icon={Icon.Calendar} title={screen.title} />;
     case "list":
       return (
         <>
-          {noticeRow(screen.notice)}
+          {screen.notice && drawNotice(screen.notice)}
           {screen.sections.map((section) => (
             <List.Section key={section.day} title={section.heading}>
               {section.rows.map((row) => (
@@ -89,27 +85,33 @@ function contentOf(screen: AgendaScreen, tryAgain: () => void) {
   }
 }
 
-/** Raycast closes its window once `Action.Open` has opened Ivy. The checks go on and take the row away (E21.4). */
-function noticeRow(notice: Notice | undefined) {
-  if (!notice) return null;
+/** Raycast closes its window once `Action.Open` has opened Ivy. The checks go on and take the notice away (E21.4). */
+const openIvy = (
+  <ActionPanel>
+    <Action.Open title="Open Ivy" icon={Icon.AppWindow} target={IVY_APP} />
+  </ActionPanel>
+);
+
+/** The row, and what takes its place when nothing matches the search: Raycast draws an `EmptyView` only then. */
+function drawNotice(notice: Notice) {
   return (
-    <List.Section title={notice.heading}>
-      <List.Item
-        id="ivy-not-running"
+    <>
+      <List.Section title={notice.heading}>
+        <List.Item
+          id="ivy-not-running"
+          icon={Icon.Warning}
+          title={notice.title}
+          subtitle={notice.subtitle}
+          actions={openIvy}
+        />
+      </List.Section>
+      <List.EmptyView
         icon={Icon.Warning}
-        title={notice.title}
-        subtitle={notice.subtitle}
-        actions={
-          <ActionPanel>
-            <Action.Open
-              title="Open Ivy"
-              icon={Icon.AppWindow}
-              target={IVY_APP}
-            />
-          </ActionPanel>
-        }
+        title={notice.noResults.title}
+        description={notice.noResults.description}
+        actions={openIvy}
       />
-    </List.Section>
+    </>
   );
 }
 

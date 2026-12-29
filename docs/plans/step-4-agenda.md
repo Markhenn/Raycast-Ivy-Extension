@@ -2,7 +2,7 @@
 
 A Raycast command, "Agenda": everything planned in Ivy in one list, in date order, with six actions.
 
-**The spec is `docs/specs/agenda.examples.md`** (21 rules, 128 examples). This plan says how to build it and does not
+**The spec is `docs/specs/agenda.examples.md`** (21 rules, 130 examples). This plan says how to build it and does not
 repeat it. Rule and example IDs below are from that map unless they say "adapter". Where the design
 (`docs/designs/raycast-ivy-extension.md`) disagrees, the map wins. A scope change goes into the map before this plan is
 approved.
@@ -151,10 +151,13 @@ alone would not notice Ivy renaming one. If the index has no task at all it fail
   - `IvyOptions` gets `since` for this. The adapter's map gets its example first (see "Changes to the maps").
   - `--wait` is not used: it would keep a process open for up to a minute.
   - Raycast has no event for "the window is visible again". The timer has to cover it, so E20.3 is checked by hand.
-- **Ivy isn't running** (R21): reads never reach iCloud (`ivy help sync`), so without a running Ivy the tasks added on
+- **Ivy isn't running** (R21): reads never reach iCloud (`ivy help sync`), so without a running Ivy the changes made on
   other devices are missing. `agenda-view.ts` puts a notice above the sections, or under the heading `Nothing planned`
   when there are none, because with a row there Raycast does not draw its empty screen. It is Ivy's `status` that says
   so, in a call every reading and check makes anyway. The Agenda never syncs by itself: Ivy does, once it is open.
+  - Raycast filters the notice's row like any other. So the notice also carries a `List.EmptyView`, "No Results" with the
+    same warning, which Raycast draws beside rows only when none of them matches (E21.9, E21.10). It is drawn with the
+    notice only: while Ivy runs, Raycast's own "No Results" stays (E10.4).
   - `agenda.tsx` opens Ivy with `Action.Open` on `IVY_APP`. Raycast's documentation: it opens a file or folder "just as
     if you had double-clicked the file's icon", and "the main window is closed after the file is opened". What shows
     when Raycast is opened again follows its "Pop to Root Search" setting. Unlike Open in Ivy (E13.4) that is left so:
@@ -247,7 +250,7 @@ Details that are easy to get wrong:
   files do not exist yet, so its tests call `readAgenda` directly.
 - **The invented Ivy** is `test-fixtures/fake-ivy.ts`, a function passed in as `IvyDeps.exec`. It gets the finished
   argument list, answers with Ivy's JSON from an invented dataset and remembers changes in memory. It is not a program:
-  one reading makes 102 calls, and 128 examples would start thousands of processes. That the adapter starts a real
+  one reading makes 102 calls, and 130 examples would start thousands of processes. That the adapter starts a real
   process is already tested in `src/lib/ivy.test.ts`.
 - **Unit tests** only where the end-to-end run cannot show it or would need a dataset per line: the repeat words (R9), the
   picker's date under two time zones (E16.4), at most 8 calls at a time (E2.8).
@@ -304,8 +307,8 @@ Piece 1 then shows once that it stops something: skip one example's test, run it
 **Examples the wrapper cannot see** are listed under `## Not End to End` in the map, each with its reason. There are two
 kinds:
 
-- **For good, 14 lines:** what only the live write test, Ivy itself or a check by hand in Raycast can show (E10.1 to E10.5,
-  E13.1, E15.1, E15.4, E18.1 to E18.4, E20.3, E21.7).
+- **For good, 16 lines:** what only the live write test, Ivy itself or a check by hand in Raycast can show (E10.1 to E10.5,
+  E13.1, E15.1, E15.4, E18.1 to E18.4, E20.3, E21.7, E21.9, E21.10).
 - **Until built:** `piece 2, not built yet` and `piece 3, not built yet`. The piece that builds an example deletes its line.
   The tool does not notice a line left behind, so each piece ends with a search that must find nothing:
 
@@ -315,7 +318,7 @@ kinds:
   ```
 
 **A line there does not free an example from the ID check**, which still wants a test with its name (tried 2026-12-29).
-So E10.1 to E10.5, E13.1, E20.3 and E21.7 also get a test of our own part: the row's `keywords`, the fixed section
+So E10.1 to E10.5, E13.1, E20.3, E21.7, E21.9 and E21.10 also get a test of our own part: the row's `keywords`, the fixed section
 order, the empty screen, the link that is sent, the check that is overdue after a minute, the action that opens Ivy. R15
 and R18 are named by the live test.
 
@@ -326,7 +329,7 @@ and R18 are named by the live test.
 - **Done** (Mark, 2026-12-29, after piece 2 was built): R2, R3, R11, R17 and R20 reworded; new E2.10, E3.7,
   E3.8 (D36 A), E3.9 (D37 A), E9.7, E11.7, E19.3 and E20.9 to E20.14; the 62 days and the 102 calls wherever an example
   names them.
-- **Done** (D39 A): R21 with E21.1 to E21.8, R19 and E6.2 reworded.
+- **Done** (D39 A): R21 with E21.1 to E21.10, R19 and E6.2 reworded.
 - **First commit of piece 2:** adapter E1.6: `options: { since: "<token>" }` -> `--since=<token>`.
 - **First commit of piece 3:** adapter E1.7: `options: { on: "today" }` -> `--on=today`; `options: { to: "2027-05-14" }` ->
   `--to=2027-05-14`. Neither goes in earlier, because the adapter's ID check is green today and an example without a test turns it red.
@@ -376,7 +379,7 @@ Both were found by the Codex review and are in files this plan changes anyway.
   pick up changes made in Ivy. That became R20. The 3 seconds and the message in E20.6 are proposals Mark has been told
   about.
 - **D59 A** (Mark, 2026-12-29): E13.4 and E13.5.
-- **D39 A** (Mark, 2026-12-29, after the hand test of piece 2): while Ivy isn't running, a row says that tasks from other
+- **D39 A** (Mark, 2026-12-29, after the hand test of piece 2): while Ivy isn't running, a row says that changes from other
   devices may be missing, and Return on it opens Ivy. No sync by the Agenda. That became R21.
 
 ## Decision ledger

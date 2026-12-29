@@ -35,7 +35,7 @@ export interface AgendaReading {
   kind: "ok";
   /** Ivy's today, which is not always this Mac's (E2.4). */
   today: string;
-  /** Whether Ivy itself runs. Only then does it bring in what was added on other devices (R21). */
+  /** Whether Ivy itself runs. Only then does it bring in what was changed on other devices (R21). */
   ivyRunning: boolean;
   /** Taken before the tasks were read, so a change made during the reading is found by the next check (R20). */
   token: ChangeToken;

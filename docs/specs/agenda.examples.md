@@ -48,7 +48,7 @@ Three words the rules share:
 - R18 [live]: An action on one date of a repeating task leaves its other dates unchanged. Each kind of change is judged by its own live test: one that changes other dates is left off the rows where it would do that, and the others stay (D47 A, D57 A).
 - R19 [test]: The README and the command's description in `package.json` say which kinds of task the Agenda can miss; the list itself does not (D53 A). It says one thing only: that Ivy isn't running (R21).
 - R20 [test]: While the list is open, it asks Ivy every 3 seconds which day it is (`status`) and whether anything changed (`changes --since`), and reads everything again when the day or anything else did. The day has to be asked for: the token can stay the same when only the day turns. So the list is never more than a few seconds behind Ivy (D58 A). After a failure it goes on by itself, waiting longer from try to try: 3, 6, 12, 24 and 48 seconds, then a minute each time.
-- R21 [test]: While Ivy isn't running, a row at the top of the list says so, and that tasks from other devices may be missing (D39 A). Reads never reach iCloud (`ivy help sync`), so only a running Ivy brings in what was added elsewhere. Return on the row opens Ivy; the Agenda never syncs by itself. `status` says whether Ivy runs (`appRunning`), in every reading and every check, and a change of it counts like a change of the day (R20). The row shows without planned tasks too, but not while loading or on a failure. Typing filters it like any other row.
+- R21 [test]: While Ivy isn't running, a row at the top of the list says so, and that changes from other devices may be missing (D39 A): a new task, but also that one was completed or moved there. Reads never reach iCloud (`ivy help sync`), so only a running Ivy brings in what was changed elsewhere. Return on the row opens Ivy; the Agenda never syncs by itself. `status` says whether Ivy runs (`appRunning`), in every reading and every check, and a change of it counts like a change of the day (R20). The row shows without planned tasks too, but not while loading or on a failure. Typing filters it like any other row; when nothing matches, the empty screen says the same and Return opens Ivy there too.
 
 ## Examples
 
@@ -139,7 +139,7 @@ Three words the rules share:
 - E10.1: typing `budget` -> `Review the budget`.
 - E10.2: typing `money` -> every row whose interest is Money.
 - E10.3: a word that is only in a task's notes -> no match; searching notes belongs to the Search command.
-- E10.4: a word nothing matches -> Raycast's own "No Results", not `Nothing planned` (D55 A).
+- E10.4: a word nothing matches -> Raycast's own "No Results", not `Nothing planned` (D55 A). While Ivy isn't running, E21.9 holds instead.
 - E10.5: typing `a` with matches on 2026-12-29 and 2027-05-14 -> both sections, still in date order (D55 A).
 
 ### R11: loading, empty and failed
@@ -234,14 +234,16 @@ Three words the rules share:
 
 ### R21: Ivy isn't running
 
-- E21.1: Ivy isn't running, `Call the plumber` on today -> the first row, above `Today · Tue 29 Dec`, is `Ivy isn't running` with `Tasks from other devices may be missing` beside it.
+- E21.1: Ivy isn't running, `Call the plumber` on today -> the first row, above `Today · Tue 29 Dec`, is `Ivy isn't running` with `Changes from other devices may be missing` beside it.
 - E21.2: Ivy is running -> no such row.
-- E21.3: Ivy is quit while the list is open -> the row appears at most 5 seconds later, without a key press.
-- E21.4: Ivy is started while the list is open -> the row is gone at most 5 seconds later. The tasks iCloud brings come a little after that, and the usual checks find them (E20.1).
+- E21.3: Ivy is quit while the list is open -> the row appears at most 5 seconds later, without a key press; about 6 when Ivy is quit during a running reading (E20.1).
+- E21.4: Ivy is started while the list is open -> the row is gone at most 5 seconds later; about 6 when Ivy is started during a running reading (E20.1). The changes iCloud brings come a little after that, and the usual checks find them (E20.1).
 - E21.5: Ivy isn't running and nothing is planned -> the heading `Nothing planned` with the row below it.
 - E21.6: Ivy isn't running, and the first reading still runs or has failed -> the loading or the failure screen as ever, without the row.
 - E21.7: Return on the row -> Ivy opens and Raycast's window closes. Opened again soon, Raycast may still show the Agenda, without the row; that depends on its own "Pop to Root Search" setting.
 - E21.8: whether Ivy runs or not -> the same 102 calls and the same checks; none of them syncs.
+- E21.9: Ivy isn't running, `Call the plumber` is planned, and `dentist` is typed, which was added on the phone -> `No Results`, below it `Ivy isn't running` and `Changes from other devices may be missing`; Return opens Ivy. A search that matches rows shows them without the warning.
+- E21.10: Ivy isn't running, nothing is planned, and something is typed -> the same screen as in E21.9.
 
 ## Not End to End
 
@@ -290,6 +292,8 @@ Three words the rules share:
 - E20.3: only Raycast can show what happens to a closed window; checked by hand
 - E20.6: piece 3, not built yet
 - E21.7: only Raycast can show that Ivy opens and the window closes; checked by hand
+- E21.9: Raycast does the filtering; checked by hand in Raycast
+- E21.10: Raycast does the filtering; checked by hand in Raycast
 
 ## Questions
 

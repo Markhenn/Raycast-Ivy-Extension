@@ -1460,6 +1460,8 @@ describe("R10: filtering", () => {
 
     expect(screen().kind).toBe("list");
     expect(JSON.stringify(screen())).not.toContain("Nothing planned");
+    // Nor anything else of our own while Ivy runs: agenda.tsx draws an empty screen beside rows only with a notice.
+    expect(screen()).toMatchObject({ kind: "list", notice: undefined });
   });
 
   it("E10.5: matches on 2026-12-29 and 2027-05-14 -> both sections in date order; Raycast is told to keep it", async () => {
@@ -2265,8 +2267,15 @@ describe("R21: Ivy isn't running", () => {
   const plumber = { title: "Call the plumber", day: "2026-12-29" };
   const ROW = {
     title: "Ivy isn't running",
-    subtitle: "Tasks from other devices may be missing",
+    subtitle: "Changes from other devices may be missing",
+    noResults: {
+      title: "No Results",
+      description:
+        "Ivy isn't running\nChanges from other devices may be missing",
+    },
   };
+  const OPEN_IVY =
+    /const openIvy = \(\s+<ActionPanel>\s+<Action\.Open\s+title="Open Ivy"\s+icon=\{Icon\.\w+\}\s+target=\{IVY_APP\}\s+\/>\s+<\/ActionPanel>\s+\);/;
   const noticeIn = (screen: AgendaScreen) =>
     "notice" in screen ? screen.notice : undefined;
 
@@ -2280,7 +2289,7 @@ describe("R21: Ivy isn't running", () => {
     expect(titlesIn(screen())).toEqual(["Call the plumber"]);
     // Drawn before the sections.
     expect(await projectFile("src/agenda.tsx")).toMatch(
-      /case "list":\s+return \(\s+<>\s+\{noticeRow\(screen\.notice\)\}\s+\{screen\.sections/,
+      /case "list":\s+return \(\s+<>\s+\{screen\.notice && drawNotice\(screen\.notice\)\}\s+\{screen\.sections/,
     );
   });
 
@@ -2332,7 +2341,7 @@ describe("R21: Ivy isn't running", () => {
       notice: { heading: "Nothing planned", ...ROW },
     });
     expect(await projectFile("src/agenda.tsx")).toMatch(
-      /case "empty":\s+return \(\s+<>\s+\{noticeRow\(screen\.notice\)\}/,
+      /case "empty":\s+if \(screen\.notice\) return drawNotice\(screen\.notice\);/,
     );
   });
 
@@ -2351,9 +2360,8 @@ describe("R21: Ivy isn't running", () => {
     const command = await projectFile("src/agenda.tsx");
 
     // The only action of the row, so Return runs it.
-    expect(command).toMatch(
-      /<ActionPanel>\s+<Action\.Open\s+title="Open Ivy"\s+icon=\{Icon\.\w+\}\s+target=\{IVY_APP\}\s+\/>\s+<\/ActionPanel>/,
-    );
+    expect(command).toMatch(OPEN_IVY);
+    expect(command).toMatch(/<List\.Item\s[^>]*actions=\{openIvy\}/);
     expect(command).toMatch(/title=\{notice\.title\}/);
     expect(command).toMatch(/subtitle=\{notice\.subtitle\}/);
     expect(IVY_APP).toBe("/Applications/Ivy.app");
@@ -2376,4 +2384,22 @@ describe("R21: Ivy isn't running", () => {
     expect(calls[1]).toEqual(calls[0]);
     expect(calls.flat().filter((call) => /sync/.test(call))).toEqual([]);
   });
+
+  it.each([
+    ["E21.9: Ivy isn't running, Call the plumber is planned", [plumber]],
+    ["E21.10: Ivy isn't running, nothing is planned", []],
+  ])(
+    "%s, and what is typed matches nothing -> No Results with the warning below it, and Return opens Ivy",
+    async (_, tasks) => {
+      const { screen } = await firstScreen({ appRunning: false, tasks });
+
+      expect(noticeIn(screen())?.noResults).toEqual(ROW.noResults);
+      // Raycast draws an `EmptyView` beside rows only when none of them matches.
+      const command = await projectFile("src/agenda.tsx");
+      expect(command).toMatch(
+        /<List\.EmptyView\s+icon=\{Icon\.\w+\}\s+title=\{notice\.noResults\.title\}\s+description=\{notice\.noResults\.description\}\s+actions=\{openIvy\}\s+\/>/,
+      );
+      expect(command).toMatch(OPEN_IVY);
+    },
+  );
 });
