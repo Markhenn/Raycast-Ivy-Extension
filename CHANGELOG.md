@@ -5,6 +5,17 @@ All notable changes to the Raycast Ivy extension are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are
 `MAJOR.MINOR.PATCH.MICRO`.
 
+## [0.1.0.1] - 2026-12-29
+
+Nothing changes in Raycast with this version. Quick Add works as before, and there is no new command.
+
+### Internal
+
+- **Groundwork for reading what is planned in Ivy.** The extension's code can now turn Ivy's replies into one list of
+  planned tasks, or into the first failure. No command uses it yet, and it only reads: it cannot change anything in Ivy.
+- **The behaviour it follows is written down** in `docs/specs/agenda.examples.md`, with invented tasks throughout, and
+  the plan for the rest is in `docs/plans/step-4-agenda.md`.
+
 ## [0.1.0.0] - 2026-11-30
 
 ### Added
