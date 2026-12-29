@@ -291,14 +291,6 @@ Checked against the invented Ivy, in the everyday suite.
 
 ## Not End to End
 
-- E3.10: piece 3, not built yet
-- E3.11: piece 3, not built yet
-- E3.12: piece 3, not built yet
-- E3.13: piece 3, not built yet
-- E3.14: piece 3, not built yet
-- E3.15: piece 3, not built yet
-- E3.16: piece 3, not built yet
-- E3.17: piece 3, not built yet
 - E5.6: piece 3, not built yet
 - E10.1: Raycast does the filtering; checked by hand in Raycast
 - E10.2: Raycast does the filtering; checked by hand in Raycast

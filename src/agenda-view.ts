@@ -1,5 +1,5 @@
 import type { AgendaState } from "./agenda-control";
-import { dayHeading } from "./agenda-day";
+import { dayHeading, LAST, parseSchedule, type RuleDay } from "./agenda-day";
 import {
   type AgendaFailure,
   type AgendaReading,
@@ -150,115 +150,48 @@ function wordsOf(title: string): string[] {
 /** For a rule this extension does not know. Never the rule itself, which nobody can read (E9.5). */
 const REPEATS = "Repeats";
 
-/** In the order of a week, which is also the order they are named in. */
-const DAY_NAMES = new Map([
-  ["MO", "Monday"],
-  ["TU", "Tuesday"],
-  ["WE", "Wednesday"],
-  ["TH", "Thursday"],
-  ["FR", "Friday"],
-  ["SA", "Saturday"],
-  ["SU", "Sunday"],
-]);
-const WORKDAYS = "MO,TU,WE,TH,FR";
-
-const POSITIONS = new Map([
-  ["1", "first"],
-  ["2", "second"],
-  ["3", "third"],
-  ["4", "fourth"],
-  ["5", "fifth"],
-  ["-1", "last"],
-]);
-
-/** The parts of a rule these words can tell. UNTIL is known and left out on purpose (E9.6). */
-const KNOWN_PARTS = ["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "UNTIL"];
+/** In the order of `Weekday`. */
+const DAY_NAMES = [
+  ...["Sunday", "Monday", "Tuesday", "Wednesday"],
+  ...["Thursday", "Friday", "Saturday"],
+];
+/** `2` -> `second`. */
+const POSITIONS = ["", "first", "second", "third", "fourth", "fifth"];
+const WORKDAYS = "1,2,3,4,5";
 
 const PERIODS = { DAILY: "day", WEEKLY: "week", MONTHLY: "month" };
 
-interface Schedule {
-  every: keyof typeof PERIODS;
-  interval: number;
-  /** Which days of the week or the month, in words. Empty for DAILY, and when the rule names none (E9.7). */
-  days: string[];
-  /** Monday to Friday, which has a name of its own. */
-  workdays: boolean;
-}
-
-/**
- * The one way from Ivy's rule to a `Schedule`. Anything not understood in full gives `undefined`: half a rule in words
- * would be a wrong rule.
- */
-function parseSchedule(rule: string): Schedule | undefined {
-  const parts = new Map<string, string>();
-  for (const part of rule.split(";")) {
-    const [name, value, ...rest] = part.split("=");
-    if (!KNOWN_PARTS.includes(name) || !value || rest.length > 0) return;
-    if (parts.has(name)) return;
-    parts.set(name, value);
+/** `Friday`, `first Sunday`, `1st` or `last day`. */
+function ruleDayInWords(day: RuleDay): string {
+  if (day.kind === "weekday") return DAY_NAMES[day.weekday];
+  if (day.kind === "weekday of the month") {
+    const position = day.position === LAST ? "last" : POSITIONS[day.position];
+    return `${position} ${DAY_NAMES[day.weekday]}`;
   }
-
-  const every = parts.get("FREQ");
-  const interval = parts.get("INTERVAL") ?? "1";
-  if (!/^[1-9]\d*$/.test(interval)) return;
-  const byDay = parts.get("BYDAY")?.split(",");
-  const byMonthDay = parts.get("BYMONTHDAY")?.split(",");
-
-  let days: (string | undefined)[];
-  let workdays = false;
-  if (every !== "DAILY" && every !== "WEEKLY" && every !== "MONTHLY") return;
-  if (!byDay && !byMonthDay) {
-    days = [];
-  } else if (every === "WEEKLY" && byDay && !byMonthDay) {
-    const known = [...DAY_NAMES.keys()].filter((day) => byDay.includes(day));
-    if (known.length !== byDay.length) return;
-    days = known.map((day) => DAY_NAMES.get(day));
-    workdays = known.join() === WORKDAYS;
-  } else if (every === "MONTHLY" && byDay && !byMonthDay) {
-    days = byDay.map(dayOfMonthInWords);
-  } else if (every === "MONTHLY" && byMonthDay && !byDay) {
-    days = byMonthDay.map(dateInWords);
-  } else {
-    return;
-  }
-
-  const named = days.filter((day) => day !== undefined);
-  if (named.length !== days.length) return;
-  return { every, interval: Number(interval), days: named, workdays };
-}
-
-/** `1SU` -> `first Sunday`. A day without its position (every Sunday of a month) has no words here. */
-function dayOfMonthInWords(value: string): string | undefined {
-  const position = POSITIONS.get(value.slice(0, -2));
-  const day = DAY_NAMES.get(value.slice(-2));
-  return position && day ? `${position} ${day}` : undefined;
-}
-
-/** `1` -> `1st`, and `-1` -> `last day`. */
-function dateInWords(value: string): string | undefined {
-  if (value === "-1") return "last day";
-  const date = Number(value);
-  if (!/^[1-9]\d?$/.test(value) || date > 31) return undefined;
-  const isTeen = date >= 11 && date <= 13;
-  const ending = isTeen ? "th" : (["th", "st", "nd", "rd"][date % 10] ?? "th");
-  return `${date}${ending}`;
+  if (day.date === LAST) return "last day";
+  const isTeen = day.date >= 11 && day.date <= 13;
+  const ending = ["th", "st", "nd", "rd"][day.date % 10];
+  return `${day.date}${isTeen ? "th" : (ending ?? "th")}`;
 }
 
 /** The rule of a task that repeats on a schedule, in words (R9). */
 function scheduleInWords(rule: string): string {
   const schedule = parseSchedule(rule);
   if (!schedule) return REPEATS;
-  const { every, interval, workdays } = schedule;
+  const { every, interval } = schedule;
   const unit = PERIODS[every];
   const often = interval === 1 ? `Every ${unit}` : `Every ${interval} ${unit}s`;
   if (schedule.days.length === 0) return often;
 
-  const days = schedule.days.join(", ");
+  const days = schedule.days.map(ruleDayInWords).join(", ");
   if (every === "MONTHLY") {
     return `${interval === 1 ? "Monthly" : often} on the ${days}`;
   }
   if (interval > 1) return `${often} on ${days}`;
-  return workdays ? "Every weekday" : `Every ${days}`;
+  const weekdays = schedule.days.map((day) =>
+    day.kind === "weekday" ? day.weekday : undefined,
+  );
+  return weekdays.join() === WORKDAYS ? "Every weekday" : `Every ${days}`;
 }
 
 const UNITS = new Map([

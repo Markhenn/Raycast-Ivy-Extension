@@ -464,14 +464,14 @@ describe("R22: the live write test keeps to its own tasks", () => {
       now: { state: "completed", day: TOMORROW },
     });
 
-    // The moved date kept rule and time here, so R3 takes it for a date of the series.
+    // The moved date kept rule and time, but its day has a date of the series too, so both have a row (E3.11).
     expect(results.movedShown).toMatchObject({
       sameId: true,
       taskShow: { day: MOVED_TO, repeat: "FREQ=DAILY", time: "09:00" },
       dayShow: { day: MOVED_TO },
       index: { day: MOVED_TO },
       search: { day: MOVED_TO },
-      agenda: "hidden behind its series",
+      agenda: "own row",
     });
     // This one lost its time in Ideas, so it has a row of its own.
     expect(results.again.asIdea.agenda).toBe("not there");

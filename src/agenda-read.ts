@@ -1,4 +1,4 @@
-import { addDays, isDay } from "./agenda-day";
+import { addDays, fitsSchedule, isDay, parseSchedule } from "./agenda-day";
 import type { IvyCall } from "./lib/ivy";
 import type { Interest, IvyNote, IvyResult, Task } from "./lib/types";
 
@@ -407,16 +407,54 @@ function seriesKey(task: PlannedTask): string | undefined {
   return JSON.stringify([title, interest?.id, repeat, time]);
 }
 
-/** Takes the tasks in date order, so the first of a series is its earliest date, look-only or not (E3.3). */
+/**
+ * One row per series, plus one for each date that can be recognised as moved (R3). Takes the tasks in date order, so the
+ * first of a series is its earliest date, look-only or not (E3.3).
+ */
 function onePerSeries(tasks: PlannedTask[]): PlannedTask[] {
-  const seen = new Set<string>();
-  return tasks.filter((task) => {
+  const series = new Map<string, PlannedTask[]>();
+  const rows = new Set<PlannedTask>();
+  for (const task of tasks) {
     const key = seriesKey(task);
-    if (key === undefined) return true;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+    if (key === undefined) rows.add(task);
+    else series.set(key, [...(series.get(key) ?? []), task]);
+  }
+  for (const dates of series.values()) {
+    for (const task of rowsOfSeries(dates)) rows.add(task);
+  }
+  return tasks.filter((task) => rows.has(task));
+}
+
+/** `dates` are all planned dates of one series, in date order. */
+function rowsOfSeries(dates: PlannedTask[]): PlannedTask[] {
+  const schedule = parseSchedule(dates[0].repeat ?? "");
+  // Nothing can be said about a rule that is not understood, not even that two on one day are one too many (E3.16).
+  if (!schedule) return dates.slice(0, 1);
+
+  const offTheRule = dates.filter(
+    ({ day }) => fitsSchedule(day, schedule) === "no",
+  );
+  const others = dates.filter((task) => !offTheRule.includes(task));
+  const onDay = new Map<string, number>();
+  for (const { day } of others) onDay.set(day, (onDay.get(day) ?? 0) + 1);
+  // Two separate tasks with one name have two entries on every day they share. Without this each of those days would
+  // look as if a date had been moved there (E3.13).
+  const usual = mostFrequent([...onDay.values()]);
+  return [
+    ...offTheRule,
+    ...others.filter(
+      ({ day }, index) => index < usual || (onDay.get(day) ?? 0) > usual,
+    ),
+  ];
+}
+
+/** The smaller one when two are level: then a row too many shows, and none is hidden. 0 when there are none. */
+function mostFrequent(counts: number[]): number {
+  const times = (count: number) =>
+    counts.filter((each) => each === count).length;
+  return [...new Set(counts)]
+    .sort((one, other) => times(other) - times(one) || one - other)
+    .concat(0)[0];
 }
 
 function worthShowing(answers: Answer<unknown>[]): IvyNote[] {

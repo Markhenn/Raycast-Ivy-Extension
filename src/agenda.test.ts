@@ -11,6 +11,7 @@ import {
   fakeIvy as makeFakeIvy,
 } from "../test-fixtures/fake-ivy";
 import { type AgendaControl, agendaControl } from "./agenda-control";
+import { addDays, fitsSchedule, parseSchedule } from "./agenda-day";
 import {
   type AgendaReading,
   type AgendaRun,
@@ -603,14 +604,14 @@ describe("R3: one row per scheduled task", () => {
     const reading = await readOk({
       tasks: [
         { ...plants, day: "2027-04-01" },
-        { ...plants, day: "2027-03-20" },
+        { ...plants, day: "2027-03-19" },
         { title: "Renew the passport", day: "2027-02-01" },
       ],
     });
 
     expect(titleAndDay(reading)).toEqual([
       ["Renew the passport", "2027-02-01"],
-      ["Water the plants", "2027-03-20"],
+      ["Water the plants", "2027-03-19"],
     ]);
   });
 
@@ -771,6 +772,234 @@ describe("R3: one row per scheduled task", () => {
       ["Replace the filter", "2027-01-08"],
       ["Replace the filter", "2027-01-20"],
     ]);
+  });
+
+  /** The dates of one series: all calculated except today's and those in `stored`, as after a move. */
+  const series = (
+    task: Omit<FakeTask, "day">,
+    days: string[],
+    stored: string[] = [],
+  ): FakeTask[] => [
+    ...days.map((day) => ({ ...task, day, calculated: day !== "2026-12-29" })),
+    ...stored.map((day) => ({ ...task, day })),
+  ];
+  const everyDay = (from: string, count: number, without: string[] = []) =>
+    Array.from({ length: count }, (_, offset) => addDays(from, offset)).filter(
+      (day) => !without.includes(day),
+    );
+
+  it("E3.10: Water the plants, every weekday, its date on Wed 2026-12-30 moved to Sat 2027-01-02 -> two rows: 2026-12-29 and 2027-01-02", async () => {
+    const reading = await readOk({
+      tasks: series(
+        { title: "Water the plants", repeat: WEEKDAYS },
+        ["2026-12-29", "2026-12-31", "2027-01-01", "2027-01-04"],
+        ["2027-01-02"],
+      ),
+    });
+
+    expect(lookOnly(reading)).toEqual([
+      ["Water the plants", "2026-12-29", false],
+      ["Water the plants", "2027-01-02", false],
+    ]);
+  });
+
+  it("E3.11: Take the pills, every day at 08:00, its date on 2026-12-30 moved to 2027-01-07, which has one already -> three rows, and of the two on that day only the calculated one is look-only", async () => {
+    const reading = await readOk({
+      interests: ["Health"],
+      tasks: series(
+        {
+          title: "Take the pills",
+          repeat: "FREQ=DAILY",
+          time: "08:00",
+          interest: "Health",
+        },
+        everyDay("2026-12-29", 63, ["2026-12-30"]),
+        ["2027-01-07"],
+      ),
+    });
+
+    expect(lookOnly(reading)).toEqual([
+      ["Take the pills", "2026-12-29", false],
+      ["Take the pills", "2027-01-07", true],
+      ["Take the pills", "2027-01-07", false],
+    ]);
+  });
+
+  it("E3.11: the date is moved to the first day of the series instead -> both entries of that day, and no third row", async () => {
+    const reading = await readOk({
+      tasks: series(
+        { title: "Take the pills", repeat: "FREQ=DAILY" },
+        everyDay("2026-12-29", 63, ["2026-12-31"]),
+        ["2026-12-29"],
+      ),
+    });
+
+    expect(titleAndDay(reading)).toEqual([
+      ["Take the pills", "2026-12-29"],
+      ["Take the pills", "2026-12-29"],
+    ]);
+  });
+
+  const stretch = { title: "Stretch", repeat: FRIDAYS, interest: "Health" };
+
+  it("E3.12: two separate tasks Stretch, both every Friday, interest Health, no time -> two rows on Fri 2027-01-01", async () => {
+    const reading = await readOk({
+      interests: ["Health"],
+      tasks: [
+        ...series(stretch, ["2027-01-01"]),
+        ...series(stretch, ["2027-01-01"]),
+      ],
+    });
+
+    expect(titleAndDay(reading)).toEqual([
+      ["Stretch", "2027-01-01"],
+      ["Stretch", "2027-01-01"],
+    ]);
+  });
+
+  const FIVE_FRIDAYS = [
+    "2027-01-01",
+    "2027-01-08",
+    "2027-01-15",
+    "2027-01-22",
+    "2027-01-29",
+  ];
+
+  it("E3.13: the same two tasks, which share every Friday after that too -> still two rows; a third entry on one Friday gives that day three", async () => {
+    const both = [
+      ...series(stretch, FIVE_FRIDAYS),
+      ...series(stretch, FIVE_FRIDAYS),
+    ];
+    const two = ["Stretch", "2027-01-01"];
+    expect(
+      titleAndDay(await readOk({ interests: ["Health"], tasks: both })),
+    ).toEqual([two, two]);
+
+    // One of them has a date of a week later moved to the 15th.
+    const moved = [...both, { ...stretch, day: "2027-01-15" }];
+    const three = ["Stretch", "2027-01-15"];
+    expect(
+      titleAndDay(await readOk({ interests: ["Health"], tasks: moved })),
+    ).toEqual([two, two, three, three, three]);
+  });
+
+  it("E3.13: as many days with one entry as with two -> the smaller count is the usual one, so no entry of a fuller day is hidden", async () => {
+    const reading = await readOk({
+      interests: ["Health"],
+      tasks: [
+        ...series(stretch, FIVE_FRIDAYS.slice(0, 4)),
+        ...series(stretch, FIVE_FRIDAYS.slice(2, 4)),
+      ],
+    });
+
+    expect(titleAndDay(reading).map(([, day]) => day)).toEqual([
+      "2027-01-01",
+      "2027-01-15",
+      "2027-01-15",
+      "2027-01-22",
+      "2027-01-22",
+    ]);
+  });
+
+  it("E3.14: Pay the rent, monthly on the 1st, its date on 2027-01-01 moved to 2027-01-04 -> two rows: 2027-01-04 and 2027-02-01", async () => {
+    const reading = await readOk({
+      tasks: series(
+        { title: "Pay the rent", repeat: MONTHLY },
+        ["2027-02-01", "2027-03-01"],
+        ["2027-01-04"],
+      ),
+    });
+
+    expect(titleAndDay(reading)).toEqual([
+      ["Pay the rent", "2027-01-04"],
+      ["Pay the rent", "2027-02-01"],
+    ]);
+  });
+
+  it("E3.15: Clean the windows, every 2 weeks on Monday, its date on 2027-01-18 moved to Mon 2027-01-25 -> one row, on 2027-01-04; the moved date stays hidden", async () => {
+    const reading = await readOk({
+      tasks: series(
+        {
+          title: "Clean the windows",
+          repeat: "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
+        },
+        ["2027-01-04", "2027-02-01", "2027-02-15"],
+        ["2027-01-25"],
+      ),
+    });
+
+    expect(titleAndDay(reading)).toEqual([["Clean the windows", "2027-01-04"]]);
+  });
+
+  it("E3.16: Read the paper, every week without a day, its date on Thu 2027-01-07 moved to Sat 2027-01-09 -> one row, at its earliest date", async () => {
+    const reading = await readOk({
+      tasks: series(
+        { title: "Read the paper", repeat: "FREQ=WEEKLY" },
+        ["2026-12-31", "2027-01-14", "2027-01-21"],
+        ["2027-01-09"],
+      ),
+    });
+
+    expect(titleAndDay(reading)).toEqual([["Read the paper", "2026-12-31"]]);
+  });
+
+  it("E3.16: a rule this extension does not know, also with two on one day -> one row, at the earliest date", async () => {
+    for (const twice of ["2026-12-31", "2027-01-14"]) {
+      const reading = await readOk({
+        tasks: series(
+          { title: "Read the paper", repeat: "FREQ=YEARLY" },
+          ["2026-12-31", "2027-01-14", "2027-01-21"],
+          [twice],
+        ),
+      });
+
+      expect(titleAndDay(reading), twice).toEqual([
+        ["Read the paper", "2026-12-31"],
+      ]);
+    }
+  });
+
+  it("E3.17: Read the meters, monthly on the 31st, on 2027-01-31 and 2027-02-28 -> one row, on 2027-01-31", async () => {
+    const reading = await readOk({
+      tasks: series(
+        { title: "Read the meters", repeat: "FREQ=MONTHLY;BYMONTHDAY=31" },
+        ["2027-01-31", "2027-02-28"],
+      ),
+    });
+
+    expect(titleAndDay(reading)).toEqual([["Read the meters", "2027-01-31"]]);
+  });
+
+  /** Whether a day counts as one of the rule's own, for each rule R3 can judge and the days around its edges. */
+  const fits: [string, string, "yes" | "no" | "the rule names no day"][] = [
+    ["FREQ=WEEKLY;BYDAY=MO", "2027-01-04", "yes"],
+    ["FREQ=WEEKLY;BYDAY=MO", "2027-01-05", "no"],
+    ["FREQ=WEEKLY;BYDAY=SU", "2027-01-03", "yes"],
+    ["FREQ=WEEKLY;BYDAY=SA,SU", "2027-01-04", "no"],
+    ["FREQ=MONTHLY;BYDAY=1SU", "2027-01-03", "yes"],
+    ["FREQ=MONTHLY;BYDAY=1SU", "2027-01-10", "no"],
+    ["FREQ=MONTHLY;BYDAY=2TH", "2027-01-14", "yes"],
+    ["FREQ=MONTHLY;BYDAY=2TH", "2027-01-07", "no"],
+    ["FREQ=MONTHLY;BYDAY=-1SA", "2027-01-30", "yes"],
+    ["FREQ=MONTHLY;BYDAY=-1SA", "2027-01-23", "no"],
+    ["FREQ=MONTHLY;BYDAY=-1SU", "2027-01-24", "no"],
+    ["FREQ=MONTHLY;BYMONTHDAY=1,15", "2027-01-15", "yes"],
+    ["FREQ=MONTHLY;BYMONTHDAY=1,15", "2027-01-16", "no"],
+    ["FREQ=MONTHLY;BYMONTHDAY=-1", "2027-02-28", "yes"],
+    ["FREQ=MONTHLY;BYMONTHDAY=-1", "2027-01-30", "no"],
+    ["FREQ=MONTHLY;BYMONTHDAY=29", "2027-02-28", "yes"],
+    ["FREQ=MONTHLY;BYMONTHDAY=29", "2028-02-28", "no"],
+    ["FREQ=MONTHLY;BYMONTHDAY=30", "2027-01-31", "no"],
+    ["FREQ=MONTHLY;BYMONTHDAY=31", "2027-04-30", "yes"],
+    ["FREQ=MONTHLY;BYMONTHDAY=28", "2027-02-27", "no"],
+    ["FREQ=DAILY", "2027-01-04", "the rule names no day"],
+    ["FREQ=WEEKLY", "2027-01-04", "the rule names no day"],
+    ["FREQ=MONTHLY;INTERVAL=3", "2027-01-04", "the rule names no day"],
+  ];
+  it.each(fits)("E3.10, E3.14, E3.17: %s on %s -> %s", (rule, day, answer) => {
+    const schedule = parseSchedule(rule);
+
+    expect(schedule && fitsSchedule(day, schedule)).toBe(answer);
   });
 });
 
