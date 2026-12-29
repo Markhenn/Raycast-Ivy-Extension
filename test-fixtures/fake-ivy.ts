@@ -187,10 +187,11 @@ export function fakeIvy(dataset: FakeDataset): FakeIvy {
   let lastSeen: string | undefined;
   /**
    * Another token whenever the dataset is not what it was the last time somebody asked. Not when only Ivy's day has
-   * turned: whether the real one changes then is not known, and the Agenda has to cope with one that does not (R20).
+   * turned or its state has changed (Begin Day, Done for Today): whether the real one changes then is not known, and the
+   * Agenda has to cope with one that does not (R20).
    */
   const currentToken = () => {
-    const now = JSON.stringify([dataset.dayState, tasks]);
+    const now = JSON.stringify(tasks);
     if (now !== lastSeen) tokens.push(`token-${tokens.length + 1}`);
     lastSeen = now;
     return tokens[tokens.length - 1];

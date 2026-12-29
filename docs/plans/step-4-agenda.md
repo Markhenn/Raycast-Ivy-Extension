@@ -2,7 +2,7 @@
 
 A Raycast command, "Agenda": everything planned in Ivy in one list, in date order, with six actions.
 
-**The spec is `docs/specs/agenda.examples.md`** (22 rules, 161 examples). This plan says how to build it and does not
+**The spec is `docs/specs/agenda.examples.md`** (22 rules, 165 examples). This plan says how to build it and does not
 repeat it. Rule and example IDs below are from that map unless they say "adapter". Where the design
 (`docs/designs/raycast-ivy-extension.md`) disagrees, the map wins. A scope change goes into the map before this plan is
 approved.
@@ -24,7 +24,7 @@ Each piece is its own branch and PR, merged and checked against the map before t
 |---|---|---|---|---|
 | 1 Reading | R1 to R6, without E5.6 | `src/agenda-read.ts`, `src/agenda-day.ts`, `src/agenda.test.ts`, `src/agenda-real.test.ts`, `test-fixtures/fake-ivy.ts`, `scripts/agenda-examples.sh` | `src/lib/types.ts`, `eslint.config.js`, `CLAUDE.md`, `.gstack/pregate.json` | the wrapper `scripts/agenda-examples.sh`, plus R6 against the real Ivy, read-only |
 | 2 The list | R7 to R11, R19, R20 without E20.6, R21 | `src/agenda-view.ts`, `src/agenda-control.ts`, `src/agenda.tsx` | `package.json`, `README.md`, `src/lib/ivy.ts`, the adapter map, the map | the wrapper, and opening the command in Raycast: the list is right, nothing can be changed yet |
-| 3 The actions | R12 to R18, R3 with E3.10 to E3.17, E5.6, E20.6 | none; the live write test and its files are there already | `src/lib/ivy.ts`, the adapter map, the map, `src/agenda-read.ts`, `src/agenda-day.ts`, `src/agenda-view.ts`, `src/agenda-control.ts`, `src/agenda.tsx`, and the tests | the wrapper, then each action by hand on a `[TEST]` task |
+| 3 The actions | R12 to R18, R3 with E3.10 to E3.17, E5.6, E20.6, E20.15 | none; the live write test and its files are there already | `src/lib/ivy.ts`, the adapter map, the map, `src/agenda-read.ts`, `src/agenda-day.ts`, `src/agenda-view.ts`, `src/agenda-control.ts`, `src/agenda.tsx`, and the tests | the wrapper, then each action by hand on a `[TEST]` task |
 
 Pieces 1 and 2 cannot change anything in Ivy. A revert undoes them. Piece 3 writes to the real task list, and a revert
 does not bring back a task that was wrongly completed or moved, so its PR gets gstack's second look.
@@ -71,8 +71,8 @@ the same IDs, so an agenda test in there would count for the wrong map.
 `{ today, ivyRunning, token, tasks: PlannedTask[], notes: IvyNote[] }`, and a `PlannedTask` is a `Task` with a day and `lookOnly`.
 
 1. `status` alone. It gives today and whether Ivy itself runs (`appRunning`, R21), and it stops everything when
-   Command-Line Access is off (E5.2). Its `dayState` is not
-   used: today can be marked done after `status` has answered and before the token, and no check would ever find that
+   Command-Line Access is off (E5.2). The reading does not use its
+   `dayState`: today can be marked done after `status` has answered and before the token, and no check would ever find that
    (E2.9). Then `changes` without options, for a token. The token comes before the rest, so a change made during the
    reading is found by the next check (E20.7).
 2. The other 100 calls: the index, 36 searches, 63 days: today and the 62 days after it, because no two months are
@@ -84,7 +84,8 @@ the same IDs, so an agenda test in there would count for the wrong map.
    Whoever no longer wants a reading aborts its `signal`, and none of its waiting calls starts.
 
    Whether today has ended comes from the `state` in the reply of `day show` for today. It is read after the token, so
-   it is right for the reading, and a later change is found by the next check. An unknown `state` there fails the call.
+   it is right for the reading, and a later change is found by the next check. Piece 3 keeps the whole state, see "Begin Day".
+   An unknown `state` there fails the call.
 3. Every item is checked before anything is dropped, finished ones too (E5.3). One bad item fails the call:
    - `id` is a complete id. Ivy also accepts a part of one, so a cut-off id could change another task.
    - `state` is `incomplete`, `completed` or `canceled`. **Open means `incomplete`.** An unknown state fails instead of
@@ -146,7 +147,8 @@ alone would not notice Ivy renaming one. If the index has no task at all it fail
   included, starts a full reading, and the old rows stay until it is done. The day is asked for because the token can
   stay the same when only Ivy's day turns, also between `status` and `changes` of one reading (E20.9). No check runs
   during a reading or an action. `agenda.tsx` stops the timer when the command ends. Measured 2026-12-29: each of the
-  two calls takes about 40 ms, and the token stays the same while nothing changes.
+  two calls takes about 40 ms, and the token stays the same while nothing changes. Piece 3 adds `dayState` to what is compared,
+  see "Begin Day".
   - **After a failure it goes on by itself** (E20.10 to E20.14): 3, 6, 12, 24 and 48 seconds from the end of one try to
     the next, then a minute each time. The failure stays on screen until a reading works. Failures in a row are
     counted, readings and checks apart (E20.14). While a failure is on screen, the failed readings set the wait, and a
@@ -188,8 +190,12 @@ which deletes many dates at once. The map has the answers, measured, and so does
 | What a moved date keeps (E18.5) | Its id, repeat rule and time. |
 | What a date sent to Ideas keeps (E18.6) | Its id and repeat rule. Its time is gone, also after planning it again. |
 
-**Not measured,** so look at it in the hand check: the plain `task complete` on a *later* date of a repeating task. It was measured
-on today's date of one (E18.1) and on a later task that does not repeat (E17.13), and with `--on=today` on a later date (E18.4).
+**Not measured,** so look at both in the hand check:
+
+- The plain `task complete` on a *later* date of a repeating task. It was measured on today's date of one (E18.1) and on a later
+  task that does not repeat (E17.13), and with `--on=today` on a later date (E18.4).
+- `--on` for a task of a later day once today is going (E12.6). It was measured while today was planning. Ivy's help allows it
+  for "a task on a day still planning", and later days are.
 
 Then, in this order:
 
@@ -220,13 +226,20 @@ Then, in this order:
    |---|---|---|---|---|
    | Open in Ivy | Return | all | the link, see 5 | none, the window closes |
    | Complete | Command+Return | all but look-only | `task complete <id>`, never with `--on` | `Completed: <title>` |
-   | Complete on… | Command+Shift+Return | all but look-only (D49 is open) | `task complete --on=<day> <id>` | `Completed on Mon 28 Dec: <title>`, the day picked |
+   | Complete on… | Command+Shift+Return | all but look-only, and not on today's once today is going | `task complete --on=<day> <id>` | `Completed on Mon 28 Dec: <title>`, the day picked |
    | Move to a Day | Command+S | all but look-only | `task move --to=<day> <id>` | `Moved to Fri 14 May 2027: <title>` |
    | Move to Tomorrow | Command+T | all but look-only and tomorrow's | `task move --to=tomorrow <id>` | `Moved to Wed 30 Dec: <title>` |
    | Move to Ideas | Command+I | all but look-only | `task move --to=ideas <id>` | `Moved to Ideas: <title>` |
 
-   **D49, open:** whether Complete on… is offered for tasks on today once the day has begun; if not, `AgendaReading` also has to
-   say whether today is going.
+   **Begin Day** (E12.4 to E12.6, E20.15; D49 A after the live test). No extra call is needed:
+   - The reading already gets today's state, in the reply of `day show` for today. `parseToday()` checks it and keeps only whether
+     today has ended. It passes on the state itself, and `AgendaReading` gets it as `dayState`. The table reads it from there.
+   - `checkAgenda()` already asks `status`, whose reply has `dayState` too. It compares that with the reading's, like the day and
+     `appRunning`, and a difference starts a reading. So Begin Day and Done for Today are noticed even if the token stays.
+   - Whether the token changes with Begin Day is open: Ivy's help lists day states among the changes, and only a write can tell.
+     The invented Ivy's token does not, so the test of E20.15 fails unless the check compares `dayState`.
+   - A picker that is open when the day begins: Ivy refuses the day picked, and its message shows (E15.3). Check by hand whether
+     Raycast closes the picker when its action goes away; then nothing happens.
 4. **Running one** (R17), in `agenda-control.ts`: refuse if one is running, run it, show the message, read again
    with `begin(read)`, so that the reading starts after the action and is not one already running (E17.1).
    The "one is running" flag is an ordinary variable set before the first `await`. React state would change too late
@@ -266,7 +279,7 @@ Details that are easy to get wrong:
   files do not exist yet, so its tests call `readAgenda` directly.
 - **The invented Ivy** is `test-fixtures/fake-ivy.ts`, a function passed in as `IvyDeps.exec`. It gets the finished
   argument list, answers with Ivy's JSON from an invented dataset and remembers changes in memory. It is not a program:
-  one reading makes 102 calls, and 161 examples would start thousands of processes. That the adapter starts a real
+  one reading makes 102 calls, and 165 examples would start thousands of processes. That the adapter starts a real
   process is already tested in `src/lib/ivy.test.ts`.
 - **Unit tests** only where the end-to-end run cannot show it or would need a dataset per line: the repeat words (R9), the
   picker's date under two time zones (E16.4), at most 8 calls at a time (E2.8).
@@ -282,7 +295,7 @@ Details that are easy to get wrong:
   `@raycast/api` only in `agenda.tsx`. `npx ray lint` runs them.
 - **Every new test gets a guard proof:** remove the guard, see it fail, name that failure in the report.
 - The ID check (every example is named by a test) runs with `--only` for pieces 1 and 2, and in full after piece 3. The
-  list for `--only` is every example of R1 to R11 and R19 to R22, except E3.10 to E3.17, E5.6 and E20.6, plus the ones the live
+  list for `--only` is every example of R1 to R11 and R19 to R22, except E3.10 to E3.17, E5.6, E20.6 and E20.15, plus the ones the live
   test names:
 
   ```sh
@@ -356,8 +369,10 @@ E15.6, E17.13 and R18 are named by the live test.
 - **Done** (2026-12-29): `## Not End to End`, see "The command `/gstack-ship` runs".
 - **Done** (Mark, 2026-12-29, after the live test): R3 with E3.10 to E3.17; R14 to R16, R18, E14.1 to E14.3, E15.1, E15.3 to
   E15.6, E17.12, E17.13 and E18.4 to E18.6 say what Ivy does; R22; the answered questions are gone. No action was dropped.
-- **Open, D50:** Mark confirms the lines marked `(proposed)`. Until then `scripts/agenda-examples.sh` fails on them, and only
-  on them.
+- **Done** (D49 A and D50 A after the live test): R12, R15 and R20 with E12.4 to E12.6 and E20.15; E6.2 names `dayState` again,
+  because the check reads it. The lines Mark confirmed have lost their `(proposed)`.
+- **Open:** E3.13 and E3.17 are still `(proposed)`. They came after Mark's decision and go further than D47 A. Until Mark has
+  confirmed them, `scripts/agenda-examples.sh` fails on these two lines, and only on them.
 
 ## Existing defects fixed on the way
 
@@ -410,8 +425,9 @@ After the live test. Its numbers were used before, for other decisions, so the m
 
 - **D47 A** (Mark, 2026-12-29): a repeating date gets a row of its own when it can be recognised as moved. That became R3.
 - **D48 A** (Mark, 2026-12-29): Complete uses the plain `task complete` everywhere, without `--on=today`. That became R14.
-- **D49, open:** whether Complete on… is offered for tasks on today once the day has begun.
-- **D50, open:** the confirmation of the `(proposed)` lines.
+- **D49 A** (Mark, 2026-12-29): Complete on… is left off the rows of today once the day has begun. That went into R12 and R15.
+- **D50 A** (Mark, 2026-12-29): the `(proposed)` lines are confirmed, as they stood before the map was changed after the live
+  test, and with measured answers in place of guesses.
 
 ## Decision ledger
 
@@ -469,7 +485,7 @@ Approval readiness: PASS. Checked D54 to D59, each answered by Mark in chat on 2
 - private-data: R6 asserts on field names and types, never on an item; failures carry Ivy's message, never a reply | check: R6 asserts on `shapeOf(reply)`, which returns names and types only
 - files-processes: starts Ivy only through the `run` passed in, 8 at a time whichever `run` that is, writes no file | check: test E2.8 and the lint rule against `node:child_process` in `src/agenda*`
 - quantities: n/a: no amounts
-- periods-dates: Ivy's today and whether Ivy runs from `status`, asked again by every check, whether it has ended from `day show` for today, days from `addDays()` in `src/agenda-day.ts` | check: test E2.4 with the Mac's clock set to another day, and tests E2.9, E20.9 and E21.3
+- periods-dates: Ivy's today and whether Ivy runs from `status`, asked again by every check, its state (planning, going, done) from `day show` for today, compared with `status` by every check, days from `addDays()` in `src/agenda-day.ts` | check: test E2.4 with the Mac's clock set to another day, and tests E2.9, E20.9 and E21.3
 - outcomes-repeats: every `IvyResult` kind other than `ok` ends the reading as that failure; reading again is always safe, and every reading is a new one | check: tests E5.1, E5.2 and E11.5
 - keys: a task by its id; a task that repeats on a schedule by title, interest id, repeat rule and time in `seriesKey()`, one that repeats after completion by its id; a date that does not fit its rule, or one of more than usual on a day, is a row beside its series | check: tests E2.2, E3.2, E3.4, E3.7 and E3.9 to E3.17
 
@@ -493,7 +509,7 @@ Approval readiness: PASS. Checked D54 to D59, each answered by Mark in chat on 2
 - private-data: n/a: returns values to the screen, logs nothing
 - files-processes: n/a: pure functions
 - quantities: n/a: no amounts
-- periods-dates: headings and "is it tomorrow" use the reading's `today` and `src/agenda-day.ts` | check: tests E7.2 and E12.2
+- periods-dates: headings and "is it tomorrow" use the reading's `today` and `src/agenda-day.ts`, "has today begun" its `dayState` | check: tests E7.2, E12.2 and E12.4 to E12.6
 - outcomes-repeats: n/a: makes no call, it only describes one
 - keys: n/a: rows keep the id from the reading
 
@@ -587,6 +603,7 @@ afterwards and the message rules would exist six times. In the chosen shape the 
 | Open list | the check for changes fails | E20.4, E20.13 | a new reading; the failure screen when that fails too |
 | Reading | Ivy isn't running, so nothing comes from iCloud | R21 | a row at the top; Return opens Ivy |
 | Open list | Ivy's day turns | E20.9 | the new day within a few seconds |
+| Open list | Begin Day is pressed | E20.15, E15.3 | Complete on… goes from today's rows within a few seconds; Ivy's message in between |
 | Open list | Raycast pauses the timer while its window is closed | E20.3, by hand | up to 5 s of old rows after reopening |
 | Action | Ivy refuses | E17.5 | Ivy's own message |
 | Action | Ivy never answers | E17.6 | "Not confirmed", after a new reading |
