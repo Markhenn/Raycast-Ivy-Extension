@@ -375,6 +375,7 @@ E15.6, E17.13 and R18 are named by the live test.
 - **Done** (D51 A and D52 A after the live test): E3.13 and E3.17 are confirmed as written, and R3 names both decisions. No line
   is `(proposed)` any more.
 - **Done** (D54 A and D55 A after piece 3 was built): R16, E16.2 and E20.6 reworded; new E16.6 and E20.16.
+- **Done** (D56 A after piece 3 was built): R3 and E18.6 say that some moved dates stay hidden.
 
 ## Existing defects fixed on the way
 
@@ -397,8 +398,17 @@ Both were found by the Codex review and are in files this plan changes anyway.
 
 - After Done for Today, Command+Return on a later task should still work: Ivy's help says it completes a task whatever its
   day's state. Not measured. If Ivy refuses, its message is shown.
-- A moved date stays hidden when its new day fits the rule and nothing else of the task is there: every 2 weeks, moved by one
-  week to the same weekday (E3.15), or moved further than the 62 days read, where the series' own date is not seen.
+- Ivy does not say which dates belong to one repeating task, so the rule for moved dates can miss some (D56 A after piece 3 was
+  built). Known cases:
+  - The new day fits the rule and nothing else of the task is there: every 2 weeks, moved by one week to the same weekday
+    (E3.15), or moved further than the 62 days read, where the series' own date is not seen.
+  - Several dates were moved onto days that have one already. Then the fuller days can be the usual ones: days with 1, 2 and 2
+    entries show two rows in all.
+  - Two dates lost their time in Ideas and were planned again. They look like a series of their own, and only the first is
+    certain to have a row (E18.6).
+- A scheduled task with no interest and no word in its title that starts with a Latin letter or a digit is look-only from the
+  day after tomorrow on, also when Ivy has stored that date: neither the index nor a search can show its id (R4). The README
+  says what helps.
 - Of two rows for one task on one day, usually one is look-only: its id is not known to Ivy. The moved one has all actions.
 - An open list can be up to about 5 seconds behind Ivy while Ivy answers as quickly as usual, about 6 when the change
   falls into a running reading, and up to a minute longer after several failures in a row. An action in that moment
@@ -442,6 +452,8 @@ After piece 3 was built. Its numbers were used before too, so "after piece 3 was
   that means: E20.6 holds once the list has been read again, and before that the day picked wins. That is E20.16.
 - **D55 A** (Mark, 2026-12-29): Move to Tomorrow sends the day the Agenda shows as tomorrow, not the word. That went into R16 and
   E16.2, and became E16.6.
+- **D56 A** (Mark, 2026-12-29): the rule for moved dates stays as built, although it can miss some. The README says so in one
+  general sentence, and R3, E18.6 and "Known limits" name the cases.
 
 ## Decision ledger
 
@@ -488,6 +500,104 @@ Actual answer: D59: A (Mark, chat, 2026-12-29)
 Accepted scope: map E13.4 and E13.5
 
 Approval readiness: PASS. Checked D54 to D59, each answered by Mark in chat on 2026-12-29.
+
+## Checklist
+
+### Module: src/agenda-read.ts
+- boundaries: `parseItem()` is the only maker of a `PlannedTask`, `isDayState()` of a `DayState`, `isToken()` of a `ChangeToken`; a missing or malformed id, title, state or day fails the call, an empty list is valid, unknown fields are ignored | check: bad-input tests E5.3 and E20.4, two of E5.3 that do not compile when the mark is missing, and E5.4
+- checks: R6 reads the real replies and stops with a named precondition on an index with no task | check: tests E6.1 and E6.2, which put the invented Ivy through the same assertions
+- shapes: `PlannedTask`, `DayState` and `AgendaReading` are exported here, `Task` and `IvyNote` come from `src/lib/types.ts` | check: `npm run typecheck`
+- copies: the letters, the day count, the merge order and the overdue note's code exist here only | check: tests E2.3, E2.7 and E5.5
+- private-data: R6 asserts on field names and types, never on an item; failures carry Ivy's message, never a reply | check: R6 asserts on `shapeOf(reply)`, which returns names and types only
+- files-processes: starts Ivy only through the `run` passed in, 8 at a time whichever `run` that is, the changes of `changeTask()` among them, writes no file | check: the tests E2.8 and the lint rule against `node:child_process` in `src/agenda*`
+- quantities: n/a: no amounts
+- periods-dates: Ivy's today and whether Ivy runs from `status`, asked again by every check, its state (planning, going, done) from `day show` for today, compared with `status` by every check, days from `addDays()` in `src/agenda-day.ts` | check: test E2.4 with the Mac's clock set to another day, and tests E2.9, E20.9, E20.15 and E21.3
+- outcomes-repeats: every `IvyResult` kind other than `ok` ends the reading as that failure; reading again is always safe, and every reading is a new one; `changeTask()` sends a change once and never again, and one still waiting when the Agenda closes is not sent | check: tests E5.1, E5.2, E11.5, E17.6 and E20.8
+- keys: a task by its id; a task that repeats on a schedule by title, interest id, repeat rule and time in `seriesKey()`, one that repeats after completion by its id; a date that does not fit its rule, or one of more than usual on a day, is a row beside its series, in `rowsOfSeries()` | check: tests E2.2, E3.2, E3.4, E3.7 and E3.9 to E3.17; what it can miss is under "Known limits"
+
+### Module: src/agenda-day.ts
+- boundaries: `dayPicked(date)` takes the picker's `Date` or null and is the only way to a `PickedDay`; null, a date that is none and a year Ivy cannot write give no day. `parseSchedule(rule)` takes Ivy's rule; one it does not know in full gives nothing, and its dates stay merged | check: tests E16.5, E3.16 and E9.5, and one of E16.4 that does not compile when the mark is missing
+- checks: n/a: no gate in this module
+- shapes: a day is Ivy's `YYYY-MM-DD` string everywhere, a `Date` only at the picker; `PickedDay`, `Schedule` and `RuleDay` are owned here | check: `npm run typecheck`
+- copies: the short weekday and month names exist here only, and so does the reading of a repeat rule, which the merge and the words both use | check: tests E7.2 and E17.2 read the same `dayName()`, E3.10 and E9.1 the same parser
+- private-data: n/a: dates without a task
+- files-processes: n/a: pure functions
+- quantities: n/a: no amounts
+- periods-dates: `addDays()`, `dayName()`, `fitsSchedule()`, `dayPicked()`, `localMidnight()`; calendar arithmetic in UTC, the picker in local time | check: test E16.4 run with `TZ=Europe/Berlin` and `TZ=America/Los_Angeles`, and tests E3.10, E3.14 and E3.17
+- outcomes-repeats: n/a: no external call
+- keys: n/a: no records
+
+### Module: src/agenda-view.ts
+- boundaries: takes only an `AgendaReading`; a repeat rule it cannot read becomes `Repeats` | check: test E9.5
+- checks: n/a: no gate in this module
+- shapes: `RowAction` (name, title, shortcut, and a link, a change or a day to pick), `Change` (task, call, words) and `Message` are owned here and imported by the control and the command | check: `npm run typecheck`
+- copies: an action's title, shortcut and call exist in the table of `actionsOf()` only, the words of a message in `messageAfter()` and its neighbours only | check: test E12.1 reads titles, order and shortcuts from the table, tests E17.1 to E17.7 the words
+- private-data: n/a: returns values to the screen, logs nothing
+- files-processes: n/a: pure functions
+- quantities: n/a: no amounts
+- periods-dates: headings and "is it tomorrow" use the reading's `today` and `src/agenda-day.ts`, "has today begun" its `dayState`; Move to Tomorrow sends that same tomorrow as a day (`--to=2026-12-30`), never the word | check: tests E7.2, E12.2, E12.4 to E12.6, E16.2 and E16.6
+- outcomes-repeats: makes no call, it only describes one; `messageAfter()` has words for ok, pending, refused and unconfirmed | check: tests E17.5 to E17.7
+- keys: a row and its actions carry the id of their own task, also with two rows of one task on a day | check: test E3.11, which completes the one that can be changed
+
+### Module: src/agenda-control.ts
+- boundaries: the replies to a write arrive as `IvyResult`, already checked by the adapter; the picker's value goes through `dayPicked()` before anything uses it | check: tests E16.5, E17.5 and E17.6
+- checks: n/a: no gate in this module
+- shapes: `AgendaState` (loading, failed, list), `AgendaControl` and `AgendaRaycast` are owned here | check: `npm run typecheck`
+- copies: the waits, 3 seconds doubling to a minute, exist here only | check: tests E20.2, E20.11 and E20.13
+- private-data: titles go into the message on screen and nowhere else, no `console` call | check: the lint rule `no-console` for `src/agenda*`
+- files-processes: calls the `run` passed in, keeps nothing on disk, starts no call after closing | check: tests E11.5 and E20.8
+- quantities: n/a: no amounts
+- periods-dates: n/a: passes days through, calculates none
+- outcomes-repeats: `make()` sends a change once, whatever comes of it, and then always reads again, in one job; `act()` sets `isActing` before anything is awaited, clears it in a `finally` after that reading, and until then a second press is a no-op; `begin()` lets only the newest job count; a failed check starts a reading, and after a failure the next try comes by itself | check: tests E17.1, E17.5 to E17.8, E17.10, E20.4, E20.5 and E20.8 to E20.14
+- keys: an action finds its task in the current reading by full id and day; what changed in Ivy after that reading is not seen | check: tests E14.1, E20.6 and E20.16
+
+### Module: src/agenda.tsx
+- boundaries: the picker's value goes unread to `press()` of the control | check: test E12.1, which reads the text of this file
+- checks: n/a: no gate in this module
+- shapes: imports `AgendaControl`, `AgendaRaycast`, `AgendaScreen` and `RowAction`, declares none | check: `npm run typecheck`
+- copies: n/a: draws what the view returns
+- private-data: draws titles on screen, logs nothing | check: the lint rule `no-console` for `src/agenda*`
+- files-processes: `open()` for the Ivy link and `Action.Open` for Ivy itself, no process of its own; the window is closed only while the Agenda is still open | check: the lint rule against `node:child_process` in `src/agenda*`, and test E20.8
+- quantities: n/a: no amounts
+- periods-dates: n/a: `min` and `max` come ready from the view, made by `localMidnight()`
+- outcomes-repeats: a rejected `open()` becomes a failure message through the control | check: test E13.5
+- keys: `List.Item` id is the task id | check: the hand check of the selection after an action
+
+### Module: src/lib/ivy.ts
+- boundaries: `IvyOptions` stays a closed set, `since`, `on` and `to` are added | check: the compiler-fixture tests in `src/lib/ivy.test.ts`, which compile `type-tests/`, and the adapter's tests E1.6 and E1.7 of the real argument list
+- checks: n/a: no gate changes
+- shapes: `Task` in `src/lib/types.ts` gets optional `repeat`, `repeatAfter` and `time` | check: `npm run typecheck`
+- copies: the flag names exist in `OPTION_FLAGS` only, Ivy's path in `IVY_APP` only | check: `npm run typecheck`, because the table must have every key, and test E21.7
+- private-data: n/a: nothing new is logged or stored
+- files-processes: `spawnIvy()` stays the only place that starts Ivy | check: the lint rule against `node:child_process` in `src/agenda*`
+- quantities: n/a: no amounts
+- periods-dates: n/a: passes the day of `on` and `to` on as text
+- outcomes-repeats: unchanged, a write without a readable reply is `unconfirmed` | check: the existing adapter tests
+- keys: n/a: no records
+
+### Module: test-fixtures/fake-ivy.ts
+- boundaries: the argument list the adapter built; an unknown command or flag answers with Ivy's `usage` error | check: tests E14.1 and E16.1, which fail when a flag is wrong
+- checks: the fake's replies go through the same `shapeOf()` comparison as the real ones | check: tests E6.1 and E6.2
+- shapes: replies follow the shapes measured for the maps | check: tests E6.1 and E6.2
+- copies: it copies Ivy's behaviour; the real Ivy is the source. What `task complete`, `task move` and `journal list` answer is measured, `task add` and `task delete` follow Ivy's help, and the file says which | check: R6, and the live write test's result against test E22.10
+- private-data: invented values only | check: reading the dataset by eye before the commit
+- files-processes: n/a: a function with its state in memory
+- quantities: n/a: no amounts
+- periods-dates: today is a value in the dataset, never the clock, and so is whether Ivy runs | check: tests E2.4 and E21.3
+- outcomes-repeats: can be told to fail, refuse, hang or answer `pending` for one command | check: tests E5.1 and E17.5 to E17.7
+- keys: ids are unique in the dataset | check: it throws on a duplicate id
+
+### Module: scripts/agenda-examples.sh
+- boundaries: takes no arguments | check: `bash -n scripts/agenda-examples.sh`
+- checks: fails on a missing, unknown or skipped example, and when no test file is found | check: the planted skip in piece 1
+- shapes: n/a: JUnit in, exit code out
+- copies: the examples come from the map, never from a list in the script | check: the planted skip in piece 1
+- private-data: prints test names, which hold invented tasks only | check: reading the map's examples by eye before the commit
+- files-processes: one temporary report, removed on exit; starts Vitest and `scenarios.py` | check: the `trap` line, read in review
+- quantities: n/a: no amounts
+- periods-dates: n/a: no dates
+- outcomes-repeats: the tests' exit code first, then the comparison's; a missing `scenarios.py` fails | check: the planted skip in piece 1
+- keys: an example by its ID, only from files matching `src/agenda*.test.ts` | check: the ID check on the same files
 
 ## Privacy boundary
 
