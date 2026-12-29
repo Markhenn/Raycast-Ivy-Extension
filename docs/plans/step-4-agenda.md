@@ -24,7 +24,7 @@ Each piece is its own branch and PR, merged and checked against the map before t
 |---|---|---|---|---|
 | 1 Reading | R1 to R6, without E5.6 | `src/agenda-read.ts`, `src/agenda-day.ts`, `src/agenda.test.ts`, `src/agenda-real.test.ts`, `test-fixtures/fake-ivy.ts`, `scripts/agenda-examples.sh` | `src/lib/types.ts`, `eslint.config.js`, `CLAUDE.md`, `.gstack/pregate.json` | the wrapper `scripts/agenda-examples.sh`, plus R6 against the real Ivy, read-only |
 | 2 The list | R7 to R11, R19, R20 without E20.6, R21 | `src/agenda-view.ts`, `src/agenda-control.ts`, `src/agenda.tsx` | `package.json`, `README.md`, `src/lib/ivy.ts`, the adapter map, the map | the wrapper, and opening the command in Raycast: the list is right, nothing can be changed yet |
-| 3 The actions | R12 to R18, R3 with E3.10 to E3.17, E5.6, E20.6, E20.15 | none; the live write test and its files are there already | `src/lib/ivy.ts`, the adapter map, the map, `src/agenda-read.ts`, `src/agenda-day.ts`, `src/agenda-view.ts`, `src/agenda-control.ts`, `src/agenda.tsx`, and the tests | the wrapper, then each action by hand on a `[TEST]` task |
+| 3 The actions | R12 to R18, R3 with E3.10 to E3.17, E5.6, E20.6, E20.15 | none; the live write test and its files are there already | `src/lib/ivy.ts`, the adapter map, the map, `src/agenda-read.ts`, `src/agenda-day.ts`, `src/agenda-view.ts`, `src/agenda-control.ts`, `src/agenda.tsx`, `README.md` (it still says that nothing can be changed from the Agenda), and the tests | the wrapper, then each action by hand on a `[TEST]` task |
 
 Pieces 1 and 2 cannot change anything in Ivy. A revert undoes them. Piece 3 writes to the real task list, and a revert
 does not bring back a task that was wrongly completed or moved, so its PR gets gstack's second look.
@@ -371,8 +371,8 @@ E15.6, E17.13 and R18 are named by the live test.
   E15.6, E17.12, E17.13 and E18.4 to E18.6 say what Ivy does; R22; the answered questions are gone. No action was dropped.
 - **Done** (D49 A and D50 A after the live test): R12, R15 and R20 with E12.4 to E12.6 and E20.15; E6.2 names `dayState` again,
   because the check reads it. The lines Mark confirmed have lost their `(proposed)`.
-- **Open:** E3.13 and E3.17 are still `(proposed)`. They came after Mark's decision and go further than D47 A. Until Mark has
-  confirmed them, `scripts/agenda-examples.sh` fails on these two lines, and only on them.
+- **Done** (D51 A and D52 A after the live test): E3.13 and E3.17 are confirmed as written, and R3 names both decisions. No line
+  is `(proposed)` any more.
 
 ## Existing defects fixed on the way
 
@@ -428,6 +428,9 @@ After the live test. Its numbers were used before, for other decisions, so the m
 - **D49 A** (Mark, 2026-12-29): Complete on… is left off the rows of today once the day has begun. That went into R12 and R15.
 - **D50 A** (Mark, 2026-12-29): the `(proposed)` lines are confirmed, as they stood before the map was changed after the live
   test, and with measured answers in place of guesses.
+- **D51 A** (Mark, 2026-12-29): two separate tasks with the same name that share every day have one row each. That is E3.13.
+- **D52 A** (Mark, 2026-12-29): the last day of a shorter month counts as fitting for a task on the 29th, 30th or 31st. That is
+  E3.17.
 
 ## Decision ledger
 

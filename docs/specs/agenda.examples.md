@@ -33,7 +33,7 @@ Three words the rules share:
 
 - R1 [test]: A task is **planned** when it is open and on a day that has not ended. A day has ended when it is before Ivy's today, or is today and today is marked done. Only planned tasks are in the Agenda (D51 A). Every other rule uses this definition.
 - R2 [test]: Reading asks `status` first, then `changes` for a token (R20), then the index, then `task search` once for each letter a to z and digit 0 to 9, then `day show` for today and the 62 days after it: 102 calls. No two months are longer than 62 days, so everything up to two months away is read. The results are merged into one list with each task once (D39 A, D43 B). Which day is today is asked again by every check (R20).
-- R3 [test]: A task that repeats on a schedule is one row, at its earliest planned date (D40 A), and a date that can be recognised as moved has a row of its own (D47 A after the live test). It can be recognised in two ways: its day does not fit the repeat rule, or the same task is there more than once on that day; then every entry of that day has a row. A task that repeats after completion always has a row of its own (D37 A). Two tasks are the same scheduled task when title, interest, repeat rule and time are all equal, because Ivy gives a series no id of its own (measured); two without a time count as equal (D36 A). Whether a day fits can be judged for rules that name weekdays (`Every Friday`), days of the month (`Monthly on the 1st`) or a weekday's place in the month (`Monthly on the last Saturday`), but not which weeks or months "every 2" or "every 3" means. For the other rules R9 has words for, only "more than once" counts. A rule R9 does not know stays one row.
+- R3 [test]: A task that repeats on a schedule is one row, at its earliest planned date (D40 A), and a date that can be recognised as moved has a row of its own (D47 A after the live test). It can be recognised in two ways: its day does not fit the repeat rule, or the same task is there more than once on that day; then every entry of that day has a row. Two separate tasks with the same name that share every day have one row each (D51 A after the live test). A task that repeats after completion always has a row of its own (D37 A). Two tasks are the same scheduled task when title, interest, repeat rule and time are all equal, because Ivy gives a series no id of its own (measured); two without a time count as equal (D36 A). Whether a day fits can be judged for rules that name weekdays (`Every Friday`), days of the month (`Monthly on the 1st`) or a weekday's place in the month (`Monthly on the last Saturday`), but not which weeks or months "every 2" or "every 3" means. For a task on the 29th, 30th or 31st the last day of a shorter month counts as fitting (D52 A after the live test). For the other rules R9 has words for, only "more than once" counts. A rule R9 does not know stays one row.
 - R4 [test]: A row is look-only when it repeats on a schedule, is on the day after tomorrow or later, and its id is in neither the index nor a search result (D43 B).
 - R5 [test]: Reading is all or nothing: one failed call and there is no list, only the failure (D50 A).
 - R6 [live]: The real Ivy's replies carry the fields these rules read. A read-only test in the everyday suite holds this; it asserts field names and types and never prints a title.
@@ -93,11 +93,11 @@ Three words the rules share:
 - E3.10: `Water the plants`, every weekday, its date on Wed 2026-12-30 moved to Sat 2027-01-02 -> two rows: 2026-12-29 and 2027-01-02. A Saturday does not fit the rule.
 - E3.11: `Take the pills`, every day at 08:00, its date on 2026-12-30 moved to 2027-01-07, which has one already -> three rows: one on 2026-12-29 and two on 2027-01-07. Which of the two was moved is not told and does not matter.
 - E3.12: two separate tasks `Stretch`, both every Friday, interest Health, no time -> two rows on Fri 2027-01-01.
-- E3.13: (proposed) the same two tasks, which share every Friday after that too -> still two rows, not two on every Friday: as many rows as the task has entries on most of its days, and all entries of a day that has more.
+- E3.13: the same two tasks, which share every Friday after that too -> still two rows, not two on every Friday: as many rows as the task has entries on most of its days, and all entries of a day that has more.
 - E3.14: `Pay the rent`, monthly on the 1st, its date on 2027-01-01 moved to 2027-01-04 -> two rows: 2027-01-04 and 2027-02-01.
 - E3.15: `Clean the windows`, every 2 weeks on Monday, on 2027-01-04, its date on 2027-01-18 moved to Mon 2027-01-25 -> one row, on 2027-01-04; the moved date stays hidden. It is a Monday, nothing else of the task is there, and the rule does not say which weeks. Known and accepted (D47 A after the live test).
 - E3.16: `Read the paper`, `FREQ=WEEKLY`, which names no day, its date on Thu 2027-01-07 moved to Sat 2027-01-09 -> one row, at its earliest date. The same for any date of a rule this extension does not know (E9.5), also when two are on one day.
-- E3.17: (proposed) `Read the meters`, monthly on the 31st, on 2027-01-31 and 2027-02-28 -> one row, on 2027-01-31. The last day of a shorter month counts as fitting for the 29th to 31st, because what Ivy does there is not measured.
+- E3.17: `Read the meters`, monthly on the 31st, on 2027-01-31 and 2027-02-28 -> one row, on 2027-01-31. The last day of a shorter month counts as fitting for the 29th to 31st, because what Ivy does there is not measured.
 
 ### R4: which rows are look-only
 
@@ -359,8 +359,6 @@ Checked against the invented Ivy, in the everyday suite.
 ## Questions
 
 - R20: does the token of `changes` change when Begin Day is pressed? Ivy's help lists day states among the changes; only a write can tell. [not relied on: every check asks `status` anyway, and compares its `dayState`, E20.15]
-- E3.13: (for Mark) do two separate tasks with one name that share every day have one row each, or two rows on each of those days? [one row each]
-- E3.17: (for Mark) does the last day of a shorter month count as fitting for a task on the 29th, 30th or 31st? [yes]
 
 ## New Stories
 
