@@ -154,6 +154,13 @@ describe("ivy adapter", () => {
     ]);
     expect(calls[0].options).not.toHaveProperty("shell");
   });
+  it("E1.6: run({ sub: ['changes'], options: { since: '<token>' } }) -> argv ['changes','--since=<token>','--json']", async () => {
+    const { calls, exec } = recordingExec();
+
+    await run({ sub: ["changes"], options: { since: "token-1" } }, { exec });
+
+    expect(calls[0].args).toEqual(["changes", "--since=token-1", "--json"]);
+  });
   it("E1.4: options { notes: '--no-sync' } -> argv ['ideas','add','Buy milk','--notes','--no-sync','--json']; no user value is scanned for flags", async () => {
     const { calls, exec } = recordingExec();
 

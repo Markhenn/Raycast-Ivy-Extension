@@ -33,6 +33,8 @@ export interface IvyOptions {
   interest?: string;
   notes?: string;
   withTasks?: boolean;
+  /** A token an earlier `changes` gave. */
+  since?: string;
 }
 
 /** Replaced in tests only; production never passes either (see ivy.test.ts). */
@@ -416,6 +418,7 @@ const OPTION_FLAGS: Record<keyof IvyOptions, string> = {
   interest: "--interest",
   notes: "--notes",
   withTasks: "--with-tasks",
+  since: "--since",
 };
 
 /**

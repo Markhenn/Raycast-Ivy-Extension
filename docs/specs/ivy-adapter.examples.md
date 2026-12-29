@@ -35,6 +35,7 @@ the write stamp and every view live in their own maps (see New Stories).
 - E1.4: `options: { notes: "--no-sync" }` -> argv `["ideas", "add", "--notes=--no-sync", "--json", "--", "Buy milk"]`, and the note is stored verbatim. An option value travels in the `--opt=value` form, because Ivy's parser takes the *next* token as a value and so swallows any value beginning with a dash (**D30 A**, measured: `--notes "- ask about the crown"` exits 2 `Missing value for '--notes <notes>'`, while `--notes="- ask about the crown"` parses). Nothing scans user values for flags; the shape of the argv is what makes a dash-leading value safe.
 - E1.5: a caller tries to put `--sync` in `options` -> there is no such key, so it fails to compile. "Never `--sync`" is a property of the type, not a runtime strip.
 - E1.3: the binary is reached through a symlink instead -> the child dies on SIGTRAP with empty stdout; `execFile` surfaces that as `signal: "SIGTRAP"` with a null code, which is the case R5 has to cover because the path was wrong.
+- E1.6: `run({ sub: ["changes"], options: { since: "<token>" } })` -> argv `["changes", "--since=<token>", "--json"]`. The Agenda asks this way whether anything changed since it last read.
 
 ### R2: --json exactly once
 
