@@ -9,7 +9,7 @@ Scope: reading Ivy's planned tasks, the `agenda` command (`mode: view`), and its
 step 4 of the design. Three pieces, built one after another, each checked by itself:
 
 - **Piece 1, reading:** R1 to R6. No Raycast import.
-- **Piece 2, the list:** R7 to R11, and R19.
+- **Piece 2, the list:** R7 to R11, R19 and R20.
 - **Piece 3, the actions:** R12 to R18.
 
 Where this map and `docs/designs/raycast-ivy-extension.md` disagree, this map wins: the design was
@@ -28,7 +28,7 @@ Three words the rules share:
 ## Rules
 
 - R1 [test]: A task is **planned** when it is open and on a day that has not ended. A day has ended when it is before Ivy's today, or is today and today is marked done. Only planned tasks are in the Agenda (D51 A). Every other rule uses this definition.
-- R2 [test]: Reading asks `status` first, then the index, then `task search` once for each letter a to z and digit 0 to 9, then `day show` for today and the 7 days after it. The results are merged into one list with each task once (D39 A, D43 B).
+- R2 [test]: Reading asks `status` first, then `changes` for a token (R20), then the index, then `task search` once for each letter a to z and digit 0 to 9, then `day show` for today and the 7 days after it. The results are merged into one list with each task once (D39 A, D43 B).
 - R3 [test]: A repeating task is one row, at its earliest planned date (D40 A). Two tasks are the same repeating task when title, interest and repeat rule are all equal, because Ivy gives a series no id of its own (measured).
 - R4 [test]: A row is look-only when it repeats on a schedule, is on the day after tomorrow or later, and its id is in neither the index nor a search result (D43 B).
 - R5 [test]: Reading is all or nothing: one failed call and there is no list, only the failure (D50 A).
@@ -44,8 +44,9 @@ Three words the rules share:
 - R15 [live]: Complete on… asks for a day, today at the latest, and records the task as completed on it (D48 A).
 - R16 [test]: Move to a Day opens Raycast's date picker, date only, today at the earliest. Move to Tomorrow and Move to Ideas ask nothing (D45 A).
 - R17 [test]: After an action a one-line message says what happened, the list stays open and is read again (D49 A).
-- R18 [live]: An action on one date of a repeating task leaves its other dates unchanged. If the live test shows otherwise, repeating rows keep only Open in Ivy and Complete (D47 A, fallback B).
+- R18 [live]: An action on one date of a repeating task leaves its other dates unchanged. Each kind of change is judged by its own live test: one that changes other dates is left off the rows where it would do that, and the others stay (D47 A, D57 A).
 - R19 [test]: The README and the command's description in `package.json` say what the Agenda can miss; the list itself does not (D53 A).
+- R20 [test]: While the list is open, it asks Ivy every 3 seconds whether anything changed (`changes --since`) and reads everything again when something did. So the list is never more than a few seconds behind Ivy (D58 A).
 
 ## Examples
 
@@ -86,11 +87,12 @@ Three words the rules share:
 
 ### R5: all or nothing
 
-- E5.1: 45 calls succeed and the search for `q` times out -> the result is that failure, with no tasks in it.
+- E5.1: 46 calls succeed and the search for `q` times out -> the result is that failure, with no tasks in it.
 - E5.2: Command-Line Access is off -> `status` says so and no other call is made.
 - E5.3: an item in a reply has no `id`, `title` or `state` -> the call counts as failed; the item is not skipped without a word.
 - E5.4: no interests at all, `interests: []` -> not a failure; an empty index is a valid answer.
 - E5.5: every reply carries the note `overdue-days-pending` -> not a failure and not shown (D51 A). Any other note is shown once, in Ivy's words, with the list.
+- E5.6: a note `calendar-not-authorized` comes with the list -> one message with Ivy's words when the list first appears; completing a task afterwards reads again and does not show it a second time (D55 A).
 
 ### R6: the real replies
 
@@ -117,12 +119,15 @@ Three words the rules share:
 - E9.3: `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO` -> `Every 2 weeks on Monday`; `FREQ=MONTHLY;INTERVAL=3;BYDAY=1SU` -> `Every 3 months on the first Sunday`.
 - E9.4: `repeatAfter` 3w -> `3 weeks after completion`.
 - E9.5: a rule this extension does not know -> `Repeats`, never the raw rule and never a failure.
+- E9.6: `FREQ=WEEKLY;BYDAY=FR;UNTIL=20270226` -> `Every Friday`; the end date is not shown (D55 A).
 
 ### R10: filtering
 
 - E10.1: typing `budget` -> `Review the budget`.
 - E10.2: typing `money` -> every row whose interest is Money.
 - E10.3: a word that is only in a task's notes -> no match; searching notes belongs to the Search command.
+- E10.4: a word nothing matches -> Raycast's own "No Results", not `Nothing planned` (D55 A).
+- E10.5: typing `a` with matches on 2026-12-29 and 2027-05-14 -> both sections, still in date order (D55 A).
 
 ### R11: loading, empty and failed
 
@@ -143,6 +148,8 @@ Three words the rules share:
 - E13.1: Return on a task with id `01a2b3c4-…` -> Ivy opens with that task, ready to edit. Mark ran this by hand on 2026-12-29.
 - E13.2: Return -> Raycast closes, because Ivy is now in front.
 - E13.3: Return on a look-only row -> the same link is sent; Ivy may open without showing the task.
+- E13.4: Return, the task is edited in Ivy, then Raycast is opened again -> Raycast's main screen; opening the Agenda reads everything again (D59 A).
+- E13.5: Ivy cannot be opened -> `Ivy could not be opened.`; Raycast and the list stay (D59 A).
 
 ### R14: Complete
 
@@ -177,24 +184,108 @@ Three words the rules share:
 - E17.8: a second action pressed before the list has been read again -> ignored, so a double press never completes the task that moved into the row's place.
 - E17.9: while the list is read again -> the old rows stay visible until the new ones arrive.
 - E17.10: the action worked but reading again fails -> the failure screen of R11 replaces the old rows.
+- E17.11: Command+T on `Call the plumber`, today 2026-12-29 -> `Moved to Wed 30 Dec: Call the plumber` (D55 A).
+- E17.12: Complete on…, 28 Dec picked, on `Renew the passport` -> `Completed on Mon 28 Dec: Renew the passport` (D55 A).
 
 ### R18: one date of a repeating task
 
 - E18.1: a made-up task repeating every day, today's date completed -> tomorrow's date is still open and still repeats.
-- E18.2: the same task, one date moved to another day -> the dates after it are unchanged.
-- E18.3: the same task, one date moved to Ideas -> the dates after it are unchanged.
-- E18.4: the same task, a later date completed as today -> only that date is completed; the dates before and after it are still open.
+- E18.2: a second such task, one date moved to another day -> the dates after it are unchanged.
+- E18.3: a third such task, one date moved to Ideas -> the dates after it are unchanged.
+- E18.4: a fourth such task, a later date completed as today -> only that date is completed; the dates before and after it are still open.
 
 ### R19: saying what can be missing
 
 - E19.1: a repeating task more than 7 days away whose date is not stored, or is stored but has no interest -> not in the list; the README and the command's description both say that repeating tasks more than a week away can be missing.
 - E19.2: `✈️`, no interest, on 2031-03-01, no word in its title starting with a Latin letter or digit -> not in the list; the README says so.
 
+### R20: an open list keeps up with Ivy
+
+- E20.1: the list is open and `Call the plumber` is moved to Ideas in Ivy -> its row is gone at most 5 seconds later, without a key press.
+- E20.2: nothing changed in Ivy -> one small call every 3 seconds, no new reading, and the list does not move.
+- E20.3: the list was left open, Raycast is closed and opened again a minute later and still shows the Agenda -> it is up to date at most 5 seconds later.
+- E20.4: the check itself fails, for example because Command-Line Access was turned off -> everything is read again, and that failure shows as in R11.
+- E20.5: a reading or an action is running -> no check until it is done.
+- E20.6: the date picker is open for `Call the plumber`, which is moved in Ivy meanwhile; then a day is picked -> nothing is changed, and the message is `Changed in Ivy meanwhile: Call the plumber`.
+- E20.7: Ivy changes while the list is still being read -> the next check finds it, because the token is from before the reading.
+
+## Not End to End
+
+- E5.6: piece 3, not built yet
+- E7.1: piece 2, not built yet
+- E7.2: piece 2, not built yet
+- E7.3: piece 2, not built yet
+- E8.1: piece 2, not built yet
+- E8.2: piece 2, not built yet
+- E8.3: piece 2, not built yet
+- E8.4: piece 2, not built yet
+- E9.1: piece 2, not built yet
+- E9.2: piece 2, not built yet
+- E9.3: piece 2, not built yet
+- E9.4: piece 2, not built yet
+- E9.5: piece 2, not built yet
+- E9.6: piece 2, not built yet
+- E10.1: Raycast does the filtering; checked by hand in Raycast
+- E10.2: Raycast does the filtering; checked by hand in Raycast
+- E10.3: Raycast does the filtering; checked by hand in Raycast
+- E10.4: Raycast does the filtering; checked by hand in Raycast
+- E10.5: Raycast does the filtering; checked by hand in Raycast
+- E11.1: piece 2, not built yet
+- E11.2: piece 2, not built yet
+- E11.3: piece 2, not built yet
+- E11.4: piece 2, not built yet
+- E11.5: piece 2, not built yet
+- E12.1: piece 3, not built yet
+- E12.2: piece 3, not built yet
+- E12.3: piece 3, not built yet
+- E13.1: only Ivy can show that it opened the task; checked by hand
+- E13.2: piece 3, not built yet
+- E13.3: piece 3, not built yet
+- E13.4: piece 3, not built yet
+- E13.5: piece 3, not built yet
+- E14.1: piece 3, not built yet
+- E14.2: piece 3, not built yet
+- E14.3: piece 3, not built yet
+- E15.1: only the live write test can show the day Ivy records
+- E15.2: piece 3, not built yet
+- E15.3: piece 3, not built yet
+- E15.4: depends on what the live write test finds
+- E16.1: piece 3, not built yet
+- E16.2: piece 3, not built yet
+- E16.3: piece 3, not built yet
+- E16.4: piece 3, not built yet
+- E16.5: piece 3, not built yet
+- E17.1: piece 3, not built yet
+- E17.2: piece 3, not built yet
+- E17.3: piece 3, not built yet
+- E17.4: piece 3, not built yet
+- E17.5: piece 3, not built yet
+- E17.6: piece 3, not built yet
+- E17.7: piece 3, not built yet
+- E17.8: piece 3, not built yet
+- E17.9: piece 3, not built yet
+- E17.10: piece 3, not built yet
+- E17.11: piece 3, not built yet
+- E17.12: piece 3, not built yet
+- E18.1: only the live write test can show what Ivy does to the other dates
+- E18.2: only the live write test can show what Ivy does to the other dates
+- E18.3: only the live write test can show what Ivy does to the other dates
+- E18.4: only the live write test can show what Ivy does to the other dates
+- E19.1: piece 2, not built yet
+- E19.2: piece 2, not built yet
+- E20.1: piece 2, not built yet
+- E20.2: piece 2, not built yet
+- E20.3: only Raycast can show what happens to a closed window; checked by hand
+- E20.4: piece 2, not built yet
+- E20.5: piece 2, not built yet
+- E20.6: piece 3, not built yet
+- E20.7: piece 2, not built yet
+
 ## Questions
 
 - R15: does Ivy accept a past day, which is always done, and does it accept `--on` for a task on today while today is going? Only a write can tell. [offer every day up to today and show Ivy's own message when it refuses; E15.4 if it accepts only today]
 - R17: what does Ivy's reply to `task complete` and `task move` carry? Not measured, because it takes a write. [the message uses the title the list already has; the reply only decides whether it worked]
-- R18: does moving or completing one date of a repeating task leave the other dates alone? Only a write can tell. [yes, all actions stay; if the live test says no, only Open in Ivy and Complete]
+- R18: does moving or completing one date of a repeating task leave the other dates alone? Only a write can tell. [yes, all actions stay; a kind of change that fails its own test is left off, see R18]
 
 ## New Stories
 
